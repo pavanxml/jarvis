@@ -1,0 +1,29 @@
+# Local snapshots, development tools and test output
+/original/
+/checks/
+/outputs/
+/android/build/
+/android/deps/
+__pycache__/
+*.class
+*.pyc
+*.log
+*.zip
+*.aab
+*.apk
+!/releases/JARVIS-1.3.apk
+*.idsig
+
+# Local settings and signing material
+.env
+.env.*
+.netlify/
+*.jks
+*.keystore
+*.p12
+*.dpapi
+*.key
+*.pem
+local.properties
+Thumbs.db
+.DS_Store

@@ -1,0 +1,5 @@
+<input-method xmlns:android="http://schemas.android.com/apk/res/android"
+    android:settingsActivity="com.pavanxml.jarvisvoice.MainActivity"
+    android:supportsSwitchingToNextInputMethod="true">
+    <subtype android:imeSubtypeLocale="en_IN" android:imeSubtypeMode="keyboard" android:label="JARVIS Voice" />
+</input-method>

@@ -1,0 +1,16 @@
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  Permissions-Policy: microphone=(self), camera=(), geolocation=()
+  Content-Security-Policy: default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; object-src 'none'; worker-src 'self'
+/sw.js
+  Cache-Control: no-cache
+/manifest.webmanifest
+  Content-Type: application/manifest+json
+/JARVIS-1.3.apk
+  Content-Type: application/vnd.android.package-archive
+  Content-Disposition: attachment; filename="JARVIS-1.3.apk"
+  X-Robots-Tag: noindex
+  Cache-Control: public, max-age=86400
+/sitemap.xml
+  Content-Type: application/xml; charset=UTF-8

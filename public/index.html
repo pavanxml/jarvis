@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#080c15">
+  <meta name="description" content="Use JARVIS Voice Assistant in your browser to open apps, set timers and take notes. Download JARVIS for Android for voice calls and contact lookup.">
+  <meta name="google-site-verification" content="J2PkYsR90CC8o6cFSdMe5-ognwvhOHty_UDxiOuQpTQ">
+  <title>JARVIS Voice Assistant for Android and Web</title>
+  <link rel="canonical" href="https://jarvis-pavanxml.netlify.app/">
+  <meta property="og:title" content="JARVIS Voice Assistant">
+  <meta property="og:description" content="Open apps, set timers and take notes by voice. Try JARVIS in Chrome or download the Android app.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://jarvis-pavanxml.netlify.app/">
+  <meta property="og:image" content="https://jarvis-pavanxml.netlify.app/icon-512.png">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./icon-192.png">
+  <link rel="apple-touch-icon" href="./apple.png">
+  <link rel="preload" href="./manrope.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="./style.css">
+  <script defer src="./commands.js"></script>
+  <script defer src="./orb.js"></script>
+  <script defer src="./icons.js"></script>
+  <script defer src="./voice.js"></script>
+  <script defer src="./wake.js"></script>
+  <script defer src="./app.js"></script>
+</head>
+<body>
+  <header>
+    <div class="brand"><svg viewBox="0 0 40 40" width="37" height="37" aria-hidden="true"><defs><linearGradient id="blue"><stop stop-color="#6fecff"/><stop offset="1" stop-color="#3664ff"/></linearGradient></defs><path fill="url(#blue)" d="M11 4h27L24 29q-4 7-12 7H1l4-7h8q3 0 5-4l8-14H7z"/><path fill="#71d4ff" d="M6 15h14l-4 7H2z"/></svg>JARVIS</div>
+    <nav aria-label="Assistant controls">
+      <button id="sound" class="icon" aria-label="Mute spoken replies" title="Mute spoken replies"></button>
+      <button id="settings" class="icon" aria-label="Settings" title="Settings" data-icon="settings"></button>
+      <button id="install" class="install" aria-label="Install app" title="Install app" data-icon="install">Install</button>
+    </nav>
+  </header>
+  <main>
+    <button id="orb" aria-label="Start listening" title="Start listening">
+      <canvas id="wave" aria-hidden="true"></canvas>
+    </button>
+    <section class="stage">
+      <div id="status" class="status"><i></i><span>Ready</span></div>
+      <button id="timer" hidden aria-label="Cancel timer"></button>
+      <div id="result" aria-live="polite" aria-atomic="true">
+        <h1 id="title">How can I help?</h1>
+        <p id="detail">Open apps, set timers and take notes by voice.</p>
+      </div>
+      <div id="actions" class="row" hidden></div>
+      <button id="wakeToggle" aria-pressed="false" data-icon="wave">Enable Hey Jarvis</button>
+      <button id="across" hidden aria-pressed="false">Listen across tabs</button>
+    </section>
+  </main>
+  <footer><div class="tools"><button id="apps" data-icon="grid">Apps</button><span class="divider"></span><button data-icon="help" id="guide">Commands</button></div></footer>
+  <dialog id="modal" aria-labelledby="heading">
+    <div class="top"><h2 id="heading"></h2><button id="close" aria-label="Close" class="icon" data-icon="close"></button></div>
+    <div id="panel"></div>
+  </dialog>
+  <noscript>Turn on JavaScript for voice commands or <a href="./JARVIS-1.3.apk" download>download JARVIS 1.3 for Android</a>.</noscript>
+</body>
+</html>

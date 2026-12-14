@@ -1,0 +1,277 @@
+const test=require('node:test'), assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+function rig({native=false,enabled=false,blocked=false,userAgent='',standalone=false}={}){
+  let order=0;const tabs=[];
+  const timers=new Map(), actions=[], fields={}, dynamic=[], storage=new Map(), events={}, recognizers=[];
+  if(enabled)storage.set('jarvis.wake','true');
+  const el=(tag='')=>{
+    const item={tag,children:[],textContent:'',value:'',hidden:false,attributes:{},open:false,
+      setAttribute(k,v){this.attributes[k]=v},replaceChildren(...args){this.children=args},append(...args){this.children.push(...args)},
+      prepend(...args){this.children.unshift(...args)},get childElementCount(){return this.children.length},
+      focus(){doc.activeElement=this;this.onfocus?.()},blur(){doc.activeElement=null;this.onblur?.()},add(){},
+      showModal(){this.open=true},close(){this.open=false}};
+    dynamic.push(item);return item;
+  };
+  const doc={body:{dataset:{}},hidden:false,getElementById:id=>fields[id]??=el(),
+    addEventListener:(s,f)=>events[s]=f,querySelectorAll:()=>[],createElement:el,createElementNS:(_,s)=>el(s)
+  };
+  doc.getElementById('lang').lastChild=el();doc.getElementById('status').lastElementChild=el();
+  const env={document:doc,URL,Option:class{},location:{protocol:'file:'},navigator:{userAgent},matchMedia:()=>({matches:standalone,addEventListener(){}}),
+    localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},window:{addEventListener:(s,f)=>events[s]=f,
+      location:{assign(){assert.fail('Must keep the assistant tab open')}},
+      open(start,target){
+        if(blocked)return null;
+        const tab={start,target,opener:env.window,location:{replace(url){assert.equal(tab.opener,null);actions.push(url)}}};
+        tabs.push(tab);return tab;
+      },
+      SpeechRecognition:class{
+        start(){recognizers.push(this);this.onstart?.()}
+        abort(){this.aborted=true}
+        stop(){this.onend?.()}
+        say(s){this.onresult({resultIndex:0,results:[[{transcript:s}]]})}
+      }},
+    setInterval:()=>1,clearInterval:()=>{},setTimeout:(f,delay=0)=>{timers.set(++order,{f,delay});return order},clearTimeout:id=>timers.delete(id)};
+  if(native)env.window.JarvisAndroid={
+    waitForHey:id=>actions.push(['wake',id]),listen:id=>actions.push(['command',id]),cancelListen(){},stopWaiting(){},
+    launchers:()=>JSON.stringify([{name:'Camera',id:'camera-id'},{name:'WhatsApp',id:'whatsapp-id'}]),
+    launch:id=>actions.push(id),visit:url=>actions.push(url),silence(){}
+  };
+  env.globalThis=env.window;
+  vm.createContext(env);
+  for(const file of ['commands','icons','voice','wake','app'])vm.runInContext(fs.readFileSync('public/'+file+'.js','utf8'),env);
+  const tick=(ms=Infinity)=>{for(const [i,{f,delay}] of Array.from(timers))if(delay<=ms&&timers.delete(i))f()};
+  function visibility(hidden){doc.hidden=hidden;events.visibilitychange()}
+  function speak(s){fields.orb.onclick();recognizers.at(-1).say(s)}
+  const named=name=>dynamic.filter(n=>n.textContent===name).at(-1);
+  return {actions,tabs,fields,tick,visibility,speak,events,named,dynamic,recognizers,storage,win:env.window};
+}
+test('Android Install offers the signed release before the web prompt',async()=>{
+ const r=rig({userAgent:'Android Chrome'});let prompts=0;
+ r.events.beforeinstallprompt({preventDefault(){},async prompt(){prompts++}});
+ r.fields.install.onclick();
+ assert.equal(r.fields.panel.children[0].children[0].textContent,'Android app');
+ const apk=r.named('Download Android APK');
+ assert.equal(apk.href,'./JARVIS-1.3.apk');assert.equal(apk.download,'JARVIS-1.3.apk');
+ assert.equal(prompts,0);
+ await r.named('Install web app').onclick();assert.equal(prompts,1);
+ r.events.appinstalled();assert.ok(r.fields.install.hidden);assert.equal(r.fields.modal.open,false);
+});
+test('Installed browser app keeps APK available under settings',()=>{
+ const r=rig({standalone:true});assert.ok(r.fields.install.hidden);
+ r.fields.settings.onclick();r.named('Get JARVIS for Android').onclick();
+ assert.ok(r.named('Download Android APK'));assert.equal(r.named('Install web app'),undefined);
+ assert.ok(rig({native:true}).fields.install.hidden);
+});
+test('Desktop and iOS give web installation first with browser-specific guidance',async()=>{
+ for(const userAgent of ['Chrome','iPhone']){
+   const r=rig({userAgent});r.fields.install.onclick();
+   const web=r.fields.panel.children[0];
+   assert.equal(web.children[0].textContent,'Web app');
+   const help=web.children.at(-1);assert.ok(help.hidden);
+   await r.named('Install web app').onclick();assert.equal(help.hidden,false);
+   assert.match(help.textContent,userAgent==='iPhone'?/Safari/:/Chrome/);
+ }
+});
+test('Voice notes stay local, and phone commands point to Android without launching a search',()=>{
+ const r=rig();r.speak('Remember that my car is upstairs');r.speak('Read my last note');
+ assert.equal(r.fields.title.textContent,'my car is upstairs');r.speak('Answer call');
+ assert.equal(r.fields.title.textContent,'Use JARVIS for Android');assert.deepEqual(r.actions,[]);
+});
+test('Web shopping list and briefing track additions and removals',()=>{
+ const r=rig();r.speak('Add milk to my shopping list');r.speak('Add milk to my shopping list');
+ r.speak('Read my shopping list');assert.equal(r.fields.title.textContent,'milk');
+ r.speak('Good morning');assert.match(r.fields.title.textContent,/1 item on your shopping list/);
+ r.speak('Remove milk from my shopping list');r.speak('Read my shopping list');
+ assert.equal(r.fields.title.textContent,'Your shopping list is empty.');
+});
+test('default off, one consent, silence, wake, time, rearm, hide, resume, switch off',()=>{
+ const r=rig();r.tick();assert.equal(r.recognizers.length,0);
+ r.fields.wakeToggle.onclick();assert.ok(r.fields.modal.open);r.named('Enable Hey Jarvis').onclick();r.tick();
+ const one=r.recognizers.at(-1);assert.ok(one.continuous);
+ one.say('Open Google');assert.deepEqual(r.actions,[]);
+ one.say('Hey Jarvis');const two=r.recognizers.at(-1);assert.equal(two,one);assert.equal(r.fields.title.textContent,'Listening…');
+ two.say('What time is it?');assert.match(r.fields.title.textContent,/\d+:\d+/);
+ r.tick();const three=r.recognizers.at(-1);assert.ok(three.continuous);
+ r.visibility(true);assert.ok(three.aborted);r.visibility(false);r.tick();const four=r.recognizers.at(-1);assert.notEqual(four,three);
+ four.say('Hey Jarvis, stop');r.tick();assert.equal(r.storage.get('jarvis.wake'),'false');assert.ok(four.aborted);
+});
+test('Android: one wake per command and installed app foreground handoff',()=>{
+ let r=rig({native:true,enabled:true});r.tick();const [event,id]=r.actions.at(-1);assert.equal(event,'wake');
+ r.win.jarvisWake(id,'ready');r.win.jarvisWake(id,'heard');r.tick();
+ const [what,seq]=r.actions.at(-1);assert.equal(what,'command');r.win.jarvisVoice(seq,'','camera');
+ assert.equal(r.actions.at(-1),'camera-id');r.visibility(true);r.tick();assert.equal(r.actions.at(-1),'camera-id');
+ r.visibility(false);r.tick();assert.equal(r.actions.at(-1)[0],'wake');
+});
+test('Draft only opens external link on explicit click, not on wake or dictation',()=>{
+ const r=rig({enabled:true});r.tick();r.recognizers.at(-1).say('Hey Jarvis WhatsApp to John saying See you!');
+ assert.equal(r.fields.heading.textContent,'WhatsApp draft');assert.deepEqual(r.actions,[]);
+ const draft=r.dynamic.find(n=>n.tag==='textarea');assert.equal(draft.value,'See you!');
+ r.named('Dictate message').onclick();r.recognizers.at(-1).say('Open Google');assert.equal(draft.value,'See you! Open Google');assert.equal(r.actions.length,0);
+ r.named('Continue to WhatsApp').onclick();assert.equal(r.actions[0],'https://wa.me/?text=See%20you!%20Open%20Google');
+ r.fields.close.onclick();r.tick();assert.ok(r.recognizers.at(-1).continuous);
+});
+test('Browser denied permission and navigation errors both show recovery controls',()=>{
+ const r=rig({blocked:true,enabled:true});r.tick();r.recognizers.at(-1).onerror({error:'not-allowed'});
+ assert.match(r.fields.detail.textContent,/Allow microphone/);
+ r.speak('Hey open YouTube');assert.equal(r.fields.actions.hidden,true);
+ assert.equal(r.fields.title.textContent,'New tab blocked');
+ assert.match(r.fields.detail.textContent,/Allow pop-ups/);
+});
+test('Wake opens an isolated new tab without links or a Done step',()=>{
+ const r=rig({enabled:true});r.tick();r.recognizers.at(-1).say('Hey Jarvis, open YouTube');
+ assert.equal(r.actions[0],'https://www.youtube.com/');assert.equal(r.fields.actions.hidden,true);
+ assert.equal(r.named('Done'),undefined);
+ assert.equal(r.tabs.length,1);assert.equal(r.tabs[0].target,'_blank');assert.equal(r.tabs[0].opener,null);
+ const w=rig();w.speak('WhatsApp');assert.equal(w.actions[0],'https://web.whatsapp.com/');assert.equal(w.fields.modal.open,false);
+});
+test('spaced Open You Tube after standalone wake immediately navigates with no buttons',()=>{
+ const r=rig({enabled:true});r.tick();r.recognizers.at(-1).say('Hey Jarvis');
+ r.recognizers.at(-1).say('Open You Tube.');
+ assert.deepEqual(r.actions,['https://www.youtube.com/']);assert.equal(r.fields.actions.children.length,0);
+ r.tick();assert.equal(r.named('Done'),undefined);assert.equal(r.named('Open YouTube'),undefined);
+});
+test('a temporary network error re-arms speech without losing consent',()=>{
+ const r=rig({enabled:true});r.tick();const a=r.recognizers.at(-1);
+ a.onerror({error:'network'});a.onend();r.tick();
+ assert.notEqual(a,r.recognizers.at(-1));assert.equal(r.storage.get('jarvis.wake'),'true');
+ r.recognizers.at(-1).say('Hey Jarvis, open YouTube');assert.deepEqual(r.actions,['https://www.youtube.com/']);
+});
+test('Voice timer starts, shows countdown and can be cancelled',()=>{
+ const r=rig();r.speak('set a timer for five minutes');assert.equal(r.fields.timer.hidden,false);
+ r.speak('cancel timer');assert.equal(r.fields.timer.hidden,true);
+});
+test('native keyboard instructions and help are reachable',()=>{
+ const r=rig({native:true});r.fields.settings.onclick();r.named('Voice keyboard').onclick();
+ assert.equal(r.fields.heading.textContent,'Voice keyboard');
+ r.fields.close.onclick();r.fields.guide.onclick();assert.equal(r.fields.heading.textContent,'Command guide');
+});
+test('visible window blur and focus leave the active microphone alone',()=>{
+ const r=rig({enabled:true});r.tick();const rec=r.recognizers[0];
+ r.events.blur?.();r.events.focus?.();r.tick();
+ assert.equal(r.recognizers.length,1);assert.ok(!rec.aborted);
+ assert.match(r.fields.status.lastElementChild.textContent,/Waiting for/);
+ rec.say('Hey Jarvis open you tube');assert.deepEqual(r.actions,['https://www.youtube.com/']);
+});
+test('two new finals in the same event launch once, skipping earlier results and stale callbacks',()=>{
+ const r=rig({enabled:true});r.tick();const rec=r.recognizers[0];
+ const rows=['Hey Jarvis, open Google','Hey, Jarvis.',' Open You Tube!'].map(transcript=>[{transcript}]);
+ rec.onresult({resultIndex:1,results:rows});rec.say('open maps');rec.onend();r.tick();
+ assert.deepEqual(r.actions,['https://www.youtube.com/']);
+});
+for(const parts of [
+ ['Hey Jarvis','open YouTube'],['Hey','Jarvis open YouTube'],['Hey Jarvis open','YouTube'],
+ ['Hey Jarvis','open','You','Tube'],['Hey Jarvis open you','tube'],['Hey Jarvis! Open YouTube.com.'],
+ ['Hey Jarvis, find You Tube'],['Hey Jarvis, search for YouTube app']
+])test('voice launch '+parts.join(' / '),()=>{
+ const r=rig({enabled:true});r.tick();const rec=r.recognizers[0];
+ for(const part of parts)rec.say(part);
+ assert.deepEqual(r.actions,['https://www.youtube.com/']);
+ assert.equal(r.fields.actions.children.length,0);
+});
+test('a recognizer ending after the wake word resumes without a second wake word',()=>{
+ const r=rig({enabled:true});r.tick();const rec=r.recognizers[0];
+ rec.say('hey jarvis');rec.onend();r.tick(150);assert.equal(r.recognizers.length,2);
+ rec.say('open maps');r.recognizers[1].say('open youtube');
+ assert.deepEqual(r.actions,['https://www.youtube.com/']);
+});
+test('expired, hidden and disabled commands cannot open apps',()=>{
+ const r=rig({enabled:true});r.tick();const rec=r.recognizers[0];
+ rec.say('Hey Jarvis');r.tick(8000);rec.say('Open YouTube');
+ assert.match(r.fields.status.lastElementChild.textContent,/Waiting for/);
+ rec.say('Hey Jarvis');r.visibility(true);rec.say('Open YouTube');r.visibility(false);r.tick();
+ const next=r.recognizers.at(-1);next.say('Open YouTube');next.say('Hey Jarvis');
+ r.fields.wakeToggle.onclick();next.say('Open YouTube');r.tick();
+ assert.deepEqual(r.actions,[]);assert.equal(r.storage.get('jarvis.wake'),'false');
+});
+test('voice search from All apps and the guide needs no keyboard',()=>{
+ for(const source of ['apps','guide']){
+  const r=rig({enabled:true});r.tick();r.fields[source].onclick();r.tick();
+  assert.equal(r.fields.modal.open,true);
+  assert.ok(!r.dynamic.some(n=>n.tag==='input'));
+  r.recognizers.at(-1).say('Hey Jarvis open YouTube');
+  assert.deepEqual(r.actions,['https://www.youtube.com/']);assert.equal(r.fields.modal.open,false);
+ }
+ const html=fs.readFileSync('public/index.html','utf8');
+ assert.doesNotMatch(html,/<input|Type a command|typed commands/);
+});
+test('a spoken video search opens results directly and preserves the query',()=>{
+ const r=rig({enabled:true});r.tick();r.recognizers[0].say('Hey Jarvis search You Tube for jazz & blues');
+ assert.deepEqual(r.actions,['https://www.youtube.com/results?search_query=jazz%20%26%20blues']);
+});
+test('popup block leaves JARVIS open, explains the permission and resumes hands-free',()=>{
+ const r=rig({enabled:true,blocked:true});r.tick();r.recognizers[0].say('hey jarvis open YouTube');r.tick();
+ assert.equal(r.fields.title.textContent,'New tab blocked');assert.match(r.fields.detail.textContent,/Allow pop-ups/);
+ assert.deepEqual(r.actions,[]);assert.equal(r.tabs.length,0);assert.equal(r.recognizers.length,2);
+ r.recognizers[1].say('hey jarvis stop');assert.equal(r.storage.get('jarvis.wake'),'false');
+});
+test('a stable interim can request finalization but only a final command launches',()=>{
+ const r=rig({enabled:true});r.tick();const rec=r.recognizers[0];let stops=0;
+ rec.stop=()=>{stops++};
+ const partial=text=>{const row=[{transcript:text}];row.isFinal=false;rec.onresult({resultIndex:0,results:[row]})};
+ partial('hey jarvis open');r.tick(2000);assert.equal(stops,0);
+ partial('hey jarvis open YouTube');r.tick(2000);assert.equal(stops,1);
+ assert.deepEqual(r.actions,[]);rec.say('hey jarvis open YouTube music');
+ assert.deepEqual(r.actions,['https://music.youtube.com/']);
+});
+test('a new tab hiding JARVIS stops recognition until the user returns',()=>{
+ const r=rig({enabled:true});r.tick();r.recognizers[0].say('hey jarvis open YouTube');
+ r.visibility(true);r.tick();assert.equal(r.recognizers.length,1);
+ r.visibility(false);r.tick();assert.equal(r.recognizers.length,2);
+ r.recognizers[1].say('hey jarvis open google');assert.equal(r.tabs.length,2);
+});
+test('background voice requires opt-in, stays active across tabs and stops by voice',()=>{
+ const r=rig({enabled:true});r.tick();r.fields.across.onclick();
+ assert.equal(r.fields.heading.textContent,'Listen across tabs');
+ r.named('Enable across tabs').onclick();r.tick();
+ const mic=r.recognizers.at(-1);r.visibility(true);
+ assert.ok(!mic.aborted);mic.say('Hey Jarvis open YouTube');
+ assert.deepEqual(r.actions,['https://www.youtube.com/']);assert.equal(r.tabs[0].target,'_blank');
+ r.tick();const again=r.recognizers.at(-1);assert.notEqual(again,mic);
+ again.say('hey jarvis');again.say('stop');r.tick();
+ assert.equal(r.storage.get('jarvis.wake'),'false');assert.equal(r.storage.get('jarvis.acrossTabs'),'false');
+ assert.ok(again.aborted);
+});
+test('background opt-out and leaving the page both prevent stale audio commands',()=>{
+ for(const action of ['disable','leave']){
+  const r=rig();r.fields.wakeToggle.onclick();r.named('Listen across tabs').onclick();
+  r.named('Enable across tabs').onclick();const mic=r.recognizers.at(-1);
+  if(action==='disable')r.fields.across.onclick();
+  r.visibility(true);if(action==='leave')r.events.pagehide();
+  r.tick();assert.ok(mic.aborted);mic.say('Hey Jarvis open YouTube');
+  assert.deepEqual(r.actions,[]);assert.equal(r.recognizers.at(-1),mic);
+ }
+});
+test('Android one-breath app command needs no second microphone session',()=>{
+ const r=rig({native:true,enabled:true});r.tick();const id=r.actions[0][1];
+ r.win.jarvisWake(id,'heard','open you tube');
+ assert.deepEqual(r.actions,[['wake',id],'https://www.youtube.com/']);
+});
+test('Android routes calls to native review, keeps contact details out of URLs and pauses while talking',()=>{
+ const r=rig({native:true,enabled:true});const api=r.win.JarvisAndroid;
+ const received=[];
+ api.phoneCommand=s=>{received.push(s);return true};
+ r.tick();let id=r.actions.at(-1)[1];r.win.jarvisWake(id,'heard','call alex');
+ assert.deepEqual(received,['call alex']);assert.equal(r.actions.length,1);
+ r.win.jarvisPause();r.tick();assert.equal(r.actions.length,1);
+ r.win.jarvisResume();r.tick();assert.equal(r.actions.length,2);
+ id=r.actions.at(-1)[1];r.win.jarvisWake(id,'heard','answer call');
+ r.win.jarvisInCall(true);r.tick();r.tick();assert.equal(r.actions.length,2);
+ assert.equal(r.fields.title.textContent,'Call in progress');
+ assert.equal(r.fields.orb.disabled,true);
+ r.win.jarvisInCall(false);r.tick();assert.equal(r.fields.orb.disabled,false);
+ assert.equal(r.actions.length,3);assert.deepEqual(received,['call alex','answer call']);
+});
+test('Android preferences expose voice answering only after setup and show the phone permission choice',()=>{
+ const r=rig({native:true});let requested=false;
+ r.win.JarvisAndroid.answering=()=>false;r.win.JarvisAndroid.setAnswer=value=>{requested=value};
+ r.fields.settings.onclick();r.named('Voice answering · Off').onclick();
+ assert.equal(requested,false);r.named('Allow voice answering').onclick();assert.equal(requested,true);
+ r.win.jarvisAnswerChanged(false);assert.equal(r.fields.title.textContent,'Voice answering off');
+});
+test('Phone and media commands remain on the Android bridge, other requests still launch installed apps',()=>{
+ const r=rig({native:true,enabled:true});const calls=[];
+ r.win.JarvisAndroid.phoneCommand=()=>false;r.win.JarvisAndroid.deviceCommand=s=>{calls.push(s);return s==='volume down'};
+ r.tick();r.win.jarvisWake(r.actions[0][1],'heard','volume down');
+ r.win.jarvisPhoneStatus('Media volume 40%.');assert.equal(r.fields.title.textContent,'Media volume 40%.');
+ r.tick();r.win.jarvisWake(r.actions.at(-1)[1],'heard','open Camera');
+ assert.equal(r.actions.at(-1),'camera-id');assert.deepEqual(calls,['volume down','open Camera']);
+});
