@@ -6,11 +6,9 @@ import android.content.pm.*;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.*;
-import android.provider.Settings;
 import android.speech.tts.*;
 import android.webkit.*;
 import android.view.*;
-import android.view.inputmethod.InputMethodManager;
 import android.widget.FrameLayout;
 import android.Manifest;
 import java.io.*;
@@ -27,7 +25,6 @@ public final class MainActivity extends Activity {
     private WebView web;
     private Voice voice;
     private Wake wake;
-    private boolean lite(){return "com.pavanxml.jarvisvoice.lite".equals(getPackageName());}
     private TextToSpeech tts;
     private final AssistantEngine assistant=new AssistantEngine();
     private boolean ready;
@@ -40,7 +37,7 @@ public final class MainActivity extends Activity {
             boolean busy=CallControl.talking(MainActivity.this);
             if(inCall!=busy){
                 inCall=busy;
-                if(busy){assistant.clear();if(wake!=null)wake.stop();voice.stop();if(tts!=null)tts.stop();}
+                if(busy){assistant.clear();wake.stop();voice.stop();if(tts!=null)tts.stop();}
                 js("window.jarvisInCall?.("+busy+")");
             }
             monitor.postDelayed(this,1200);
@@ -51,10 +48,9 @@ public final class MainActivity extends Activity {
 
     public void onCreate(Bundle saved){
         super.onCreate(saved);
-        Gemini.initialize(this);
         current=new java.lang.ref.WeakReference<>(this);
         voice=new Voice(this);
-        if(!lite())wake=new Wake(this);
+        wake=new Wake(this);
         FrameLayout root=new FrameLayout(this);
         root.setBackgroundColor(Color.rgb(8,12,21));
         if(Build.VERSION.SDK_INT>=30){
@@ -120,10 +116,6 @@ public final class MainActivity extends Activity {
     }
     @Override public void onRequestPermissionsResult(int code,String[] perms,int[] grants){
         super.onRequestPermissionsResult(code,perms,grants);
-        if(code==93){
-            boolean ok=CallControl.granted(this,Manifest.permission.READ_PHONE_STATE)&&CallControl.granted(this,Manifest.permission.ANSWER_PHONE_CALLS);
-            setAnswering(ok);return;
-        }
         if(code==92){
             if(visible&&grants.length>0&&grants[0]==PackageManager.PERMISSION_GRANTED)startBackground();
             else backgroundStopped("Allow notifications to see the listening indicator and Stop button.");
@@ -146,21 +138,9 @@ public final class MainActivity extends Activity {
     private void send(int id,String error,String text){
         js("window.jarvisVoice("+id+","+JSONObject.quote(error)+","+JSONObject.quote(text)+")");
     }
-    private void setAnswering(boolean enabled){
-        getSharedPreferences("voice",MODE_PRIVATE).edit().putBoolean("answer",enabled).apply();
-        js("window.jarvisAnswerChanged?.("+enabled+")");
-    }
     public final class Bridge {
-        @JavascriptInterface public boolean isLite(){return lite();}
-        @JavascriptInterface public boolean reelControlsEnabled(){return ReelService.enabled();}
-        @JavascriptInterface public void openReelSettings(){
-            if(lite())return;
-            runOnUiThread(()->{
-                if(!visible||!CallControl.unlocked(MainActivity.this))return;
-                try{startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));}
-                catch(ActivityNotFoundException ex){problem();}
-            });
-        }
+        @JavascriptInterface public boolean isLite(){return true;}
+        @JavascriptInterface public boolean supportsWake(){return true;}
         @JavascriptInterface public String dashboard(){
             if(!visible||!CallControl.unlocked(MainActivity.this))return "{}";
             try{
@@ -169,7 +149,6 @@ public final class MainActivity extends Activity {
                     .put("count",count).put("connected",HomeControl.paired(MainActivity.this)).toString();
             }catch(Exception ex){return "{}";}
         }
-        @JavascriptInterface public boolean personalGemini(){return Gemini.personal();}
         @JavascriptInterface public boolean geminiEnabled(){return Gemini.enabled();}
         @JavascriptInterface public void configureGemini(){
             runOnUiThread(()->{
@@ -190,49 +169,18 @@ public final class MainActivity extends Activity {
             });
         }
         @JavascriptInterface public void cancelReply(){runOnUiThread(assistant::cancel);}
-        @JavascriptInterface public boolean answering(){return CallControl.enabled(MainActivity.this);}
-        @JavascriptInterface public void setAnswer(boolean enable){
-            if(lite())return;
-            runOnUiThread(()->{
-                if(!visible||!CallControl.unlocked(MainActivity.this))return;
-                if(!enable){setAnswering(false);return;}
-                requestPermissions(new String[]{Manifest.permission.READ_PHONE_STATE,Manifest.permission.ANSWER_PHONE_CALLS},93);
-            });
-        }
+        // Never forward a private phone request to a web search or online assistant.
         @JavascriptInterface public boolean phoneCommand(String raw){
             if(raw==null||raw.length()>1700)return false;
-            boolean answering=SpokenName.answer(raw);
-            if(!answering&&PhoneRequest.parse(raw)==null)return false;
-            if(lite()){phoneStatus("Use the full JARVIS app for phone and contact commands.");return true;}
-            runOnUiThread(()->{
-                if(!visible||!CallControl.unlocked(MainActivity.this))return;
-                voice.stop();if(wake!=null)wake.stop();tts.stop();
-                if(answering){
-                    String error=CallControl.answer(MainActivity.this);
-                    if(!error.isEmpty()){phoneStatus(error);return;}
-                    js("window.jarvisInCall?.(true)");
-                    inCall=true;
-                    monitor.removeCallbacks(checkCalls);
-                    monitor.postDelayed(()->{
-                        if(!visible)return;
-                        if(!CallControl.talking(MainActivity.this)){
-                            inCall=false;js("window.jarvisInCall?.(false)");
-                            phoneStatus("Check your phone’s call screen.");
-                        }
-                        checkCalls.run();
-                    },2400);
-                    return;
-                }
-                try{startActivity(PhoneActivity.review(MainActivity.this,raw));}
-                catch(RuntimeException e){phoneStatus("Couldn’t open phone controls.");}
-            });
+            if(!SpokenName.answer(raw)&&PhoneRequest.parse(raw)==null)return false;
+            phoneStatus("Use your phone’s Contacts or Phone app for this request.");
             return true;
         }
         private void phoneStatus(String msg){js("window.jarvisPhoneStatus?.("+JSONObject.quote(msg)+")");}
         @JavascriptInterface public boolean deviceCommand(String text){
             DeviceRequest r=DeviceRequest.parse(text);
             if(r==null)return false;
-            if(lite()&&r.kind.startsWith("reel")){phoneStatus("Use the full JARVIS app to control reels.");return true;}
+            if(r.kind.startsWith("reel")){phoneStatus("Reel controls are unavailable in this build.");return true;}
             runOnUiThread(()->{
                 if(!visible||!CallControl.unlocked(MainActivity.this)||CallControl.talking(MainActivity.this))return;
                 try{
@@ -256,7 +204,6 @@ public final class MainActivity extends Activity {
             });
         }
         @JavascriptInterface public void enableBackground(){
-            if(lite())return;
             runOnUiThread(()->permission(MainActivity.this::startBackground,()->backgroundStopped("Allow microphone access to use Hey Jarvis.")));
         }
         @JavascriptInterface public void endBackground(){runOnUiThread(WakeService::stopRequested);}
@@ -297,33 +244,23 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public void copy(String text){
             runOnUiThread(()->{if(visible)getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Draft",text));});
         }
-        @JavascriptInterface public void keyboards(){if(lite())return;runOnUiThread(()->{
-            if(!visible)return;
-            try{startActivity(new Intent(Settings.ACTION_INPUT_METHOD_SETTINGS));}catch(ActivityNotFoundException e){problem();}
-        });}
-        @JavascriptInterface public void pick(){if(lite())return;runOnUiThread(()->{if(visible)getSystemService(InputMethodManager.class).showInputMethodPicker();});}
         @JavascriptInterface public void leave(){runOnUiThread(()->moveTaskToBack(true));}
         @JavascriptInterface public void listen(int id,String lang){
             runOnUiThread(()->permission(()->{
                 if(CallControl.talking(MainActivity.this)){js("window.jarvisInCall?.(true)");inCall=true;return;}
-                if(wake!=null)wake.stop();
+                wake.stop();
                 voice.start(lang,(err,text)->send(id,err,text));
             },()->send(id,"not-allowed","")));
         }
         @JavascriptInterface public void cancelListen(){runOnUiThread(()->{pending=null;denied=null;voice.stop();});}
         @JavascriptInterface public void waitForHey(int token){
-            if(lite()){js("jarvisWake("+token+",'error')");return;}
             runOnUiThread(()->permission(()->{
                 if(CallControl.talking(MainActivity.this)){js("window.jarvisInCall?.(true)");inCall=true;return;}
                 voice.stop();
                 wake.startCommands(()->js("jarvisWake("+token+",'ready')"),cmd->js("jarvisWake("+token+",'heard',"+JSONObject.quote(cmd)+")"),()->js("jarvisWake("+token+",'error')"));
             },()->js("jarvisWake("+token+",'denied')")));
         }
-        @JavascriptInterface public void stopWaiting(){runOnUiThread(()->{pending=null;denied=null;if(wake!=null)wake.stop();});}
-        @JavascriptInterface public void enableKeyboardVoice(){
-            if(lite())return;
-            runOnUiThread(()->permission(()->js("window.micInfo(true)"),()->js("window.micInfo(false)")));
-        }
+        @JavascriptInterface public void stopWaiting(){runOnUiThread(()->{pending=null;denied=null;wake.stop();});}
         @JavascriptInterface public void speak(int id,String text,String lang){
             runOnUiThread(()->{
                 if(visible&&ready&&tts.setLanguage(Locale.forLanguageTag(lang))>=0&&
@@ -339,11 +276,11 @@ public final class MainActivity extends Activity {
     }
     @Override public void onStop(){
         monitor.removeCallbacksAndMessages(null);
-        visible=false;assistant.clear();if(wake!=null)wake.stop();voice.stop();tts.stop();pending=null;denied=null;
+        visible=false;assistant.clear();wake.stop();voice.stop();tts.stop();pending=null;denied=null;
         js("window.jarvisPause?.()");WakeService.activityVisible(false);super.onStop();
     }
     @Override public void onBackPressed(){js("window.jarvisBack ? window.jarvisBack() : JarvisAndroid.leave()");}
     @Override public void onDestroy(){
-        if(wake!=null)wake.stop();voice.stop();tts.shutdown();web.removeJavascriptInterface("JarvisAndroid");web.destroy();web=null;super.onDestroy();
+        wake.stop();voice.stop();tts.shutdown();web.removeJavascriptInterface("JarvisAndroid");web.destroy();web=null;super.onDestroy();
     }
 }

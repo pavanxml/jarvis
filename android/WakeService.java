@@ -17,17 +17,11 @@ public final class WakeService extends Service {
     static final String STOP="com.pavanxml.jarvisvoice.STOP";
     private static final int FLAGS=PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT;
     private static WakeService active;
-    private static boolean foreground,keyboard,review;
-    static void reviewing(boolean visible){
-        review=visible;if(active!=null)active.sync();
-    }
+    private static boolean foreground;
     private static volatile boolean requested;
     private final Handler handler=new Handler(Looper.getMainLooper());
     private final AssistantEngine assistant=new AssistantEngine();
     private int session;
-    static boolean readyForGesture(){
-        return active!=null&&active.available()&&!CallControl.talking(active);
-    }
     private Wake wake;
     private Voice voice;
     private TextToSpeech tts;
@@ -49,10 +43,6 @@ public final class WakeService extends Service {
     static void activityVisible(boolean visible){
         foreground=visible;if(active!=null)active.sync();
     }
-    static void keyboardVisible(boolean visible){
-        if(visible==keyboard)return;
-        keyboard=visible;if(active!=null)active.sync();
-    }
     static boolean notificationsAllowed(Context c){
         NotificationManager nm=c.getSystemService(NotificationManager.class);
         NotificationChannel ch=nm.getNotificationChannel(CHANNEL);
@@ -64,7 +54,7 @@ public final class WakeService extends Service {
     private boolean permitted(){
         return notificationsAllowed(this)&&checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED;
     }
-    private boolean available(){return active==this&&requested&&!foreground&&!review&&!keyboard&&!locked()&&permitted();}
+    private boolean available(){return active==this&&requested&&!foreground&&!locked()&&permitted();}
     private final Runnable watchCall=new Runnable(){
         public void run(){
             if(!available())return;
@@ -125,7 +115,7 @@ public final class WakeService extends Service {
         if(!requested)return;
         if(!permitted()){fail("Listening stopped. Check microphone and notification permissions.");return;}
         if(locked()){manager.cancel(RESULT);manager.cancel(RESPONSE);status("Paused while locked");return;}
-        if(foreground||review||keyboard){status(keyboard?"Paused while the voice keyboard is visible":"In JARVIS · ready when you switch apps");return;}
+        if(foreground){status("In JARVIS · ready when you switch apps");return;}
         if(CallControl.talking(this)){
             status("Paused during your call");handler.postDelayed(this::sync,2000);return;
         }
@@ -177,31 +167,13 @@ public final class WakeService extends Service {
     }
     private void command(String text){
         if(!available()||CallControl.talking(this))return;
-        if(SpokenName.answer(text)){
-            handler.removeCallbacksAndMessages(null);wake.stop();voice.stop();
-            String error=CallControl.answer(this);
-            status(error.isEmpty()?"Check your call screen":error);
-            handler.postDelayed(this::sync,2600);return;
-        }
-        if(PhoneRequest.parse(text)!=null){
-            // User action opens the private review activity. Never dial from a service.
-            Intent reviewIntent=PhoneActivity.review(this,text).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            PendingIntent pending=PendingIntent.getActivity(this,4,reviewIntent,
-                PendingIntent.FLAG_CANCEL_CURRENT|PendingIntent.FLAG_ONE_SHOT|PendingIntent.FLAG_IMMUTABLE);
-            manager.notify(RESULT,new Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.ic_btn_speak_now)
-                .setContentTitle("JARVIS · Review request").setContentText("Tap to check the recipient")
-                .setVisibility(Notification.VISIBILITY_PRIVATE).setContentIntent(pending)
-                .setTimeoutAfter(35000L).setAutoCancel(true).build());
-            reply("Check the notification to review the recipient.");return;
+        if(SpokenName.answer(text)||PhoneRequest.parse(text)!=null){
+            reply("Use your phone’s Contacts or Phone app for this request.");return;
         }
         DeviceRequest device=DeviceRequest.parse(text);
         if(device!=null){
             try{
-                if(device.kind.equals("reelNext")||device.kind.equals("reelPrevious")){
-                    int token=session;
-                    ReelService.move(device.kind.equals("reelNext"),message->{if(token==session)reply(message);});
-                    return;
-                }
+                if(device.kind.startsWith("reel")){reply("Reel controls are unavailable.");return;}
                 Intent action=DeviceTools.external(this,device);
                 if(action!=null){
                     action.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);

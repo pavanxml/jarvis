@@ -62,7 +62,7 @@ final class DeviceTools {
         int music=AudioManager.STREAM_MUSIC;
         switch(r.kind){
             case "reelNext":case "reelPrevious":
-                return "Enable reel controls and background listening in Settings, then switch to your short video.";
+                return "Reel controls are unavailable.";
             case "bedtime":
                 apply(context,new DeviceRequest("pause"));
                 return "Good night. I requested a pause. "+apply(context,new DeviceRequest("battery"));

@@ -46,7 +46,7 @@ final class Voice {
                         case SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS: e="not-allowed";break;
                         case SpeechRecognizer.ERROR_RECOGNIZER_BUSY: e="busy";break;
                         case SpeechRecognizer.ERROR_AUDIO: e="audio-capture";break;
-                        case SpeechRecognizer.ERROR_NO_MATCH:
+                        case SpeechRecognizer.ERROR_NO_MATCH: e="no-match";break;
                         case SpeechRecognizer.ERROR_SPEECH_TIMEOUT: e="no-speech";break;
                         case SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED:
                         case SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE: e="language-not-supported";break;

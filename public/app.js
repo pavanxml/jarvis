@@ -3,6 +3,7 @@
 const $=id=>document.getElementById(id), J=window.Jarvis;
 const bridge=window.JarvisAndroid, modal=$('modal'),panel=$('panel');
 const lite=bridge?.isLite?.()===true;
+const canWake=!lite||bridge?.supportsWake?.()===true;
 const store={
   get(k,d){try{return JSON.parse(localStorage.getItem('jarvis.'+k))??d}catch{return d}},
   put(k,v){try{localStorage.setItem('jarvis.'+k,JSON.stringify(v));return true}catch{return false}}
@@ -81,20 +82,20 @@ function show(title='How can I help?',detail='',actions=[]){
   $('detail').textContent=detail;$('detail').hidden=!detail;
   $('actions').replaceChildren(...actions);$('actions').hidden=!actions.length;
 }
-function defaultState(){status(hands?'Starting':'Mic off',hands?'busy':'off');show('How can I help?',hands?'':lite?'Tap the microphone to speak a command.':'Open apps, set timers and take notes by voice.');controls()}
+function defaultState(){status(hands?'Starting':(lite&&canWake?'Ready':'Mic off'),hands?'busy':'off');show('How can I help?',hands?'':!canWake?'Tap the microphone to speak a command.':lite?'Tap the orb to speak once or enable “Hey Jarvis” below.':'Open apps, set timers and take notes by voice.');controls()}
 function controls(){
   $('sound').replaceChildren(icon(sound?'sound':'mute'));
   $('sound').title=sound?'Mute spoken replies':'Enable spoken replies';
   $('sound').setAttribute('aria-label',$('sound').title);
   const toggle=$('wakeToggle');
-  toggle.setAttribute('aria-pressed',lite?voice.listening:hands);
+  toggle.setAttribute('aria-pressed',!canWake?voice.listening:hands);
   const option=$('across');
   option.hidden=!!bridge||!hands||parked;
   option.setAttribute('aria-pressed',across);
   option.textContent=across?'Across tabs · On':'Listen across tabs';
   const active=voice.listening||voice.speaking||wake.active||hands;
-  const label=hands||voice.listening?'Stop listening':voice.speaking?'Stop speaking':lite?'Speak now':'Enable Hey Jarvis';
-  toggle.replaceChildren(icon(active?'stop':lite?'mic':'wave',21),label);
+  const label=hands||voice.listening?'Stop listening':voice.speaking?'Stop speaking':!canWake?'Speak now':'Enable Hey Jarvis';
+  toggle.replaceChildren(icon(active?'stop':!canWake?'mic':'wave',21),label);
   $('orb').title=active?'Stop':'Speak once';
   $('orb').setAttribute('aria-label',$('orb').title);
   toggle.hidden=!!$('actions').children.length&&document.body.dataset.mode==='warn';
@@ -158,7 +159,7 @@ const wake=wakeController({
     if(bridge||denied)disableWake();
     else{hands=false;pause();controls()}
     status('Wake word paused','warn');
-    const info=denied?'Allow microphone access in site settings, then retry.':reason==='unsupported'?'Use a browser that supports voice input, such as Chrome.':reason==='network'?'The speech service couldn’t connect. Check your internet connection and try again.':'Close other JARVIS tabs or apps using the microphone, then resume.';
+    const info=denied?(bridge?'Allow microphone access for JARVIS Lite, then retry.':'Allow microphone access in site settings, then retry.'):reason==='unsupported'?'Use a browser that supports voice input, such as Chrome.':reason==='network'?'The speech service couldn’t connect. Check your internet connection and try again.':'Close other JARVIS tabs or apps using the microphone, then resume.';
     show('Voice input paused',info,[button('Resume Hey Jarvis',enableWake,'primary','mic'),button('Settings',settings)]);controls();
   }
 });
@@ -169,7 +170,7 @@ const voice=voiceController({
   onSpeaking(){status('Speaking','speak');controls()},
   onText:t=>run(t),
   onError(message,code){
-    if(hands&&code==='no-speech'){reset();return}
+    if(hands&&(code==='no-speech'||code==='no-match')){reset();return}
     disableWake();status('Mic off','warn');show(code==='no-speech'?'Try again':'Voice input paused',message,[button('Try again',()=>voice.start(),'pill','mic'),button('Settings',settings)]);controls();
   }
 });
@@ -222,7 +223,7 @@ function acrossPanel(){
     button('Enable across tabs',()=>{across=true;enableWake()},'primary','wave'));
 }
 function enableWake(){
-  if(lite)return;
+  if(!canWake)return;
   unlockAudio();closePanel();pause();hands=true;store.put('wake',true);
   if(!bridge)store.put('acrossTabs',across);
   claimListener();defaultState();clearTimeout(repeatTimer);
@@ -231,7 +232,7 @@ function enableWake(){
 function backgroundPanel(){
   openPanel('Background listening');
   panel.append(element('p','Keep the mic on while using other apps. Listening pauses when locked or in a call. Android may process spoken commands online.'),
-    element('p','Tap the notification for app launches or outgoing calls. Use Stop to turn listening off.'),
+    element('p','Tap the notification to open an app. Use Stop to turn listening off.'),
     button('Start with notification',()=>{bridge.preferences(lang,sound);bridge.enableBackground()},'primary','mic'));
 }
 function reelPanel(){
@@ -276,7 +277,7 @@ function dashboard(){
   panel.append(card);
   const items=data.count||0;
   for(const [name,value] of [['Shopping list',items+(items===1?' item':' items')],['Background listening',bridge.backgroundEnabled()?'On':'Off'],['Home Assistant',data.connected?'Configured':'Off'],['Gemini',bridge.geminiEnabled()?geminiLabel():'Off']]){
-    if(lite&&name==='Background listening')continue;
+    if(!canWake&&name==='Background listening')continue;
     const row=element('div',name,'between');row.append(element('span',value));panel.append(row);
   }
   panel.append(button('Command guide',guide),button('Settings',settings));
@@ -292,7 +293,7 @@ function skillGuide(){
     [lite?'Shopping':'Contacts & shopping',...(lite?[]:['Call Alex','Find contact Alex','Answer call','Text Alex saying See you soon','WhatsApp to Alex saying See you soon']),'Add milk to my shopping list','Read my shopping list','Show my Amazon orders'],
     ['Phone & apps','Open YouTube','Open Spotify','Open contacts','Open my calendar','Open phone settings','Volume up','Stop listening']
   ];
-  panel.append(element('small',lite?'Tap the microphone to speak. Some requests open another app for review.':'Start each request with “Hey Jarvis”. For longer questions, wait for the tone. Some requests open another app for review.'));
+  panel.append(element('small',!canWake?'Tap the microphone to speak. Some requests open another app for review.':'Start each request with “Hey Jarvis”. For longer questions, wait for the tone. Some requests open another app for review.'));
   for(const [title,...phrases] of groups){
     const section=element('details','','guide-group');
     section.append(element('summary',title));
@@ -335,17 +336,17 @@ function settings(){
 
     if(!lite)panel.append(button('Voice keyboard',keyboardPanel,'pill','mic'));
 
-    if(!lite&&!bridge.backgroundEnabled?.())panel.append(button('Background listening',backgroundPanel));
-    else if(!lite)panel.append(button('Stop background listening',()=>{bridge.endBackground();closePanel()}));
-  }else panel.append(button('Get JARVIS for Android',installation,'pill','install'));
-  panel.append(field('Voice language',select),soundRow,...(lite?[]:[button(hands?'Turn off Hey Jarvis':'Enable Hey Jarvis',toggleHands,'pill','wave')]),
+    if(canWake&&!bridge.backgroundEnabled?.())panel.append(button('Background listening',backgroundPanel));
+    else if(canWake)panel.append(button('Stop background listening',()=>{bridge.endBackground();closePanel()}));
+  }else panel.append(button('Installation options',installation,'pill','install'));
+  panel.append(field('Voice language',select),soundRow,...(!canWake?[]:[button(hands?'Turn off Hey Jarvis':'Enable Hey Jarvis',toggleHands,'pill','wave')]),
     button('Manage app shortcuts',()=>appsPanel(true),'pill','grid'),button('Command guide',guide,'pill','help'),
     element('br'),element('br'),aiInfo,element('small','Voice input may be processed by your speech provider.'));
   if(bridge?.personalGemini?.())aiInfo.textContent='Personal APK · Keep this file private. When Gemini is on, general questions are sent to Google as text.';
   else aiReady().then(ok=>aiInfo.textContent=ok?'On-device AI is ready for general questions.':'Voice commands available.');
 }
 function panelListening(){
-  if(lite)return;
+  if(!canWake)return;
   const hint=element('p',hands?'Starting voice input…':'Enable “Hey Jarvis” to open apps by voice.');
   panel.append(hint);
   if(hands){voicePanel=hint;schedule(100)}
@@ -537,8 +538,7 @@ function run(text){
       if(!cmd.text||cmd.text.length>260){respond('Try a shorter note.');break}
       respond(store.put('note',cmd.text)?'Note saved on this device.':'Couldn’t save your note on this device.');break;
     case 'readNote':respond(store.get('note','No saved note.'));break;
-    case 'androidPhone':respond('Use JARVIS for Android','Calls and contacts need the Android app.',
-      bridge?[]:[button('Get JARVIS for Android',installation,'primary','install')]);break;
+    case 'androidPhone':respond('Phone controls unavailable','Use your phone’s Contacts or Phone app.');break;
     case 'timer':
       if(deadline){respond('A timer is running.','Cancel it before starting another.');break}
       startTimer(Date.now()+cmd.seconds*1000);
@@ -561,18 +561,6 @@ function installation(){
   openPanel('Install JARVIS');
   const apple=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
   const android=/Android/i.test(navigator.userAgent);
-  const apk=element('section','','install-choice');
-  const download=element('a','Download Android APK',android?'primary':'pill');
-  download.href='./JARVIS-1.4.2.apk';download.download='JARVIS-1.4.2.apk';download.prepend(icon('install',18));
-  apk.append(element('h3','Android app'),element('small','Version 1.4.2 · Android 8+ · 55.5 MB'),
-    element('p','Control music and reels by voice. Enable background listening in Settings. Gemini is optional and uses your own key.'),
-    download);
-  const compact=element('section','','install-choice');
-  const smallDownload=element('a','Download JARVIS Lite','pill');
-  smallDownload.href='./JARVIS-Lite-1.4.2.apk';smallDownload.download='JARVIS-Lite-1.4.2.apk';
-  smallDownload.prepend(icon('install',18));
-  compact.append(element('h3','JARVIS Lite'),element('small','Version 1.4.2 · Android 8+ · Installs separately'),
-    element('p','Short on space or seeing “App not installed”? Try Lite. Tap to speak while open. Hands-free wake, calls, reel controls and the voice keyboard require the full app.'),smallDownload);
   const web=element('section','','install-choice');
   web.append(element('h3','Web app'));
   if(webInstalled)web.append(element('p','You’re using the installed web app.'));
@@ -586,10 +574,11 @@ function installation(){
         try{await event.prompt();return}catch{}
       }
       help.hidden=false;webButton.hidden=true;
-    },android?'pill':'primary','globe');
+    },'primary','globe');
     web.append(webButton,help);
   }
-  if(android||webInstalled)panel.append(apk,compact,web);else panel.append(web,apk,compact);
+  panel.append(web);
+  if(android)panel.append(element('small','Android APK downloads are paused for review. Keep your phone’s security checks on.'));
 }
 if(!bridge){
   const standalone=matchMedia('(display-mode: standalone)');
@@ -634,7 +623,7 @@ $('timer').onclick=()=>run('cancel timer');
 document.addEventListener('pointerdown',unlockAudio,{once:true});
 $('orb').onclick=begin;
 $('sound').onclick=toggleSound;
-$('wakeToggle').onclick=()=>{if(lite||voice.listening||voice.speaking||hands)begin();else toggleHands()};
+$('wakeToggle').onclick=()=>{if(!canWake||voice.listening||voice.speaking||hands)begin();else toggleHands()};
 $('across').onclick=()=>{
   if(!across){acrossPanel();return}
   across=false;store.put('acrossTabs',false);controls();
@@ -674,7 +663,7 @@ window.addEventListener('storage',event=>{
 window.addEventListener('pageshow',event=>{if(event.persisted){claimListener();if(!modal.open)reset()}schedule(100)});
 window.addEventListener('pagehide',()=>{seen=false;parked=true;sleep();pause()});
 if(bridge)window.jarvisPause=()=>{appPaused=true;sleep();pause()};
-hands=!lite&&store.get('wake',false)===true;
+hands=canWake&&store.get('wake',false)===true;
 claimListener();
 defaultState();schedule(100);
 try{const end=Number(sessionStorage.getItem('jarvisTimer'));if(end>Date.now())startTimer(end)}catch{}

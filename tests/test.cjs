@@ -96,11 +96,11 @@ test('all client scripts and offline assets exist',()=>{
  for(const src of context.cached.filter(s=>s!=='./'))assert.ok(fs.statSync('public/'+src).size>0,src);
  for(const [,src] of code('index.html').matchAll(/script defer src="([^"]+)"/g)){assert.ok(context.cached.includes(src));new vm.Script(code(src))}
 });
-test('Google can crawl the canonical homepage and the APK is served separately',()=>{
+test('Google can crawl the canonical homepage and the site has no unreviewed APK links',()=>{
  const root='https://jarvis-pavanxml.netlify.app/';
  assert.ok(code('index.html').includes('rel="canonical" href="'+root+'"'));
  assert.ok(code('robots.txt').includes('Sitemap: '+root+'sitemap.xml'));
  assert.ok(code('sitemap.xml').includes('<loc>'+root+'</loc>'));
  assert.ok(code('index.html').includes('name="google-site-verification"'));
- assert.match(code('_headers'),/\/JARVIS-1\.4\.2\.apk\s+Content-Type: application\/vnd.android.package-archive/);
+ for(const file of ['_headers','index.html','app.js'])assert.doesNotMatch(code(file),/\.apk\b/i);
 });

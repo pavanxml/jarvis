@@ -45,20 +45,14 @@ public final class AssistantChecks extends Instrumentation {
     Intent intent(String phrase){return DeviceTools.external(c,DeviceRequest.parse(phrase));}
     void checks()throws Exception{
         check(!Gemini.enabled()&&!AssistantEngine.online(c)&&!HomeControl.paired(c),"private defaults");
-        check(!WakeService.enabled()&&!ReelService.enabled()&&!WakeService.readyForGesture(),"gesture gate");
-        check(!CallControl.enabled(c),"answering default");
-        for(boolean next:new boolean[]{true,false}){
-            android.accessibilityservice.GestureDescription gesture=ReelService.gesture(new android.graphics.Rect(0,0,720,1440),next);
-            check(gesture.getStrokeCount()==1,"one stroke");
-            android.accessibilityservice.GestureDescription.StrokeDescription stroke=gesture.getStroke(0);
-            android.graphics.PathMeasure path=new android.graphics.PathMeasure(stroke.getPath(),false);
-            float[] first=new float[2],last=new float[2];
-            path.getPosTan(0,first,null);path.getPosTan(path.getLength(),last,null);
-            check(first[0]==last[0]&&first[0]>200&&first[0]<480,"no side controls");
-            check(next?first[1]>last[1]:first[1]<last[1],"swipe direction");
+        check(!WakeService.enabled(),"background listening must be opt-in");
+        android.content.pm.PackageInfo app=c.getPackageManager().getPackageInfo(c.getPackageName(),
+            android.content.pm.PackageManager.GET_PERMISSIONS | android.content.pm.PackageManager.GET_SERVICES);
+        check(app.services.length==1&&!app.services[0].exported&&app.services[0].name.equals(WakeService.class.getName()),"only private wake service");
+        for(String permission:app.requestedPermissions){
+            check(!permission.matches(".*(CALL_PHONE|CONTACTS|ACCESSIBILITY|PHONE_STATE|SMS|BIND_INPUT_METHOD|ANSWER_PHONE_CALLS).*"),"unexpected permission "+permission);
         }
-        final String[] result={null};ReelService.move(true,message->result[0]=message);
-        check(result[0]!=null&&result[0].contains("Enable"),"disabled gesture");
+        check(app.versionCode==8&&app.versionName.equals("1.4.3"),"installed Lite release");
         check(Gemini.extract(new JSONObject("{candidates:[{content:{parts:[{text:'turn on the lights'}]}}]}")).equals("turn on the lights")&&!HomeControl.paired(c),"untrusted answer is text");
         check(DeviceRequest.parse("what is 12+7").label.equals("19"),"compact maths");
         check(intent("set a timer for five minutes").getIntExtra(AlarmClock.EXTRA_LENGTH,-1)==300,"timer");

@@ -1,8 +1,6 @@
 package com.pavanxml.jarvisvoice;
 
 import android.app.*;
-import android.content.Context;
-import java.io.InputStream;
 import android.text.InputType;
 import android.view.WindowManager;
 import android.widget.*;
@@ -10,25 +8,9 @@ import org.json.*;
 import java.io.IOException;
 import java.util.Arrays;
 
-// The public APK only supports a session key. Personal builds can start connected.
+// Optional credentials remain in memory for this session only.
 final class Gemini {
     private static char[] session;
-    private static boolean personal;
-    static synchronized boolean personal(){return personal;}
-    static synchronized void initialize(Context context){
-        try(InputStream in=context.getAssets().open(PersonalGemini.ASSET)){
-            char[] supplied=PersonalGemini.read(in);
-            if(supplied==null)return;
-            disconnect();
-            personal=true;
-            if(context.getSharedPreferences("voice",Context.MODE_PRIVATE)
-                    .getBoolean(PersonalGemini.PREFERENCE,true))session=supplied;
-            else Arrays.fill(supplied,'\0');
-        }catch(IOException ignored){
-            // Ordinary builds have no private asset. Preserve a manually started session.
-            if(personal){disconnect();personal=false;}
-        }
-    }
     static synchronized boolean enabled(){return session!=null;}
     static synchronized void disconnect(){
         if(session!=null)Arrays.fill(session,'\0');
@@ -36,18 +18,6 @@ final class Gemini {
     }
     private static synchronized String currentKey(){return session==null?null:new String(session);}
     static void setup(Activity activity,Runnable changed){
-        if(personal()){
-            final boolean turnOn=!enabled();
-            new AlertDialog.Builder(activity).setTitle(turnOn?"Turn on Gemini?":"Gemini is on")
-                .setMessage("This personal APK contains your key. Keep it private. General questions go to Google as text, including while background listening is on. Turning Gemini off stops new requests.")
-                .setPositiveButton(turnOn?"Turn on":"Turn off",(d,i)->{
-                    activity.getSharedPreferences("voice",Context.MODE_PRIVATE).edit()
-                        .putBoolean(PersonalGemini.PREFERENCE,turnOn).apply();
-                    if(turnOn)initialize(activity);else disconnect();
-                    changed.run();
-                }).setNegativeButton("Cancel",null).show();
-            return;
-        }
         if(enabled()){
             new AlertDialog.Builder(activity).setTitle("Gemini is on for this session")
                 .setMessage("Disconnect to forget this key now. It also clears when the app process ends.")

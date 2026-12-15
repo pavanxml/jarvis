@@ -1,5 +1,5 @@
 const test=require('node:test'), assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
-function rig({native=false,lite=false,enabled=false,blocked=false,userAgent='',standalone=false}={}){
+function rig({native=false,lite=false,handsFree=false,enabled=false,blocked=false,userAgent='',standalone=false}={}){
   let order=0;const tabs=[];
   const timers=new Map(), actions=[], fields={}, dynamic=[], storage=new Map(), events={}, recognizers=[];
   if(enabled)storage.set('jarvis.wake','true');
@@ -31,7 +31,7 @@ function rig({native=false,lite=false,enabled=false,blocked=false,userAgent='',s
       }},
     setInterval:()=>1,clearInterval:()=>{},setTimeout:(f,delay=0)=>{timers.set(++order,{f,delay});return order},clearTimeout:id=>timers.delete(id)};
   if(native)env.window.JarvisAndroid={
-    isLite:()=>lite,waitForHey:id=>actions.push(['wake',id]),listen:id=>actions.push(['command',id]),cancelListen(){},stopWaiting(){},
+    isLite:()=>lite,supportsWake:()=>handsFree,waitForHey:id=>actions.push(['wake',id]),listen:id=>actions.push(['command',id]),cancelListen(){},stopWaiting(){},
     launchers:()=>JSON.stringify([{name:'Camera',id:'camera-id'},{name:'WhatsApp',id:'whatsapp-id'}]),
     launch:id=>actions.push(id),visit:url=>actions.push(url),silence(){}
   };
@@ -44,22 +44,20 @@ function rig({native=false,lite=false,enabled=false,blocked=false,userAgent='',s
   const named=name=>dynamic.filter(n=>n.textContent===name).at(-1);
   return {actions,tabs,fields,tick,visibility,speak,events,named,dynamic,recognizers,storage,win:env.window};
 }
-test('Android Install offers the signed release before the web prompt',async()=>{
+test('Android offers a web installation without a sideload',async()=>{
  const r=rig({userAgent:'Android Chrome'});let prompts=0;
  r.events.beforeinstallprompt({preventDefault(){},async prompt(){prompts++}});
  r.fields.install.onclick();
- assert.equal(r.fields.panel.children[0].children[0].textContent,'Android app');
- const apk=r.named('Download Android APK');
- assert.equal(apk.href,'./JARVIS-1.4.2.apk');assert.equal(apk.download,'JARVIS-1.4.2.apk');
- const lite=r.named('Download JARVIS Lite');assert.equal(lite.href,'./JARVIS-Lite-1.4.2.apk');assert.equal(lite.download,'JARVIS-Lite-1.4.2.apk');
+ assert.equal(r.fields.panel.children[0].children[0].textContent,'Web app');
+ assert.ok(!r.dynamic.some(node=>node.download));
  assert.equal(prompts,0);
  await r.named('Install web app').onclick();assert.equal(prompts,1);
  r.events.appinstalled();assert.ok(r.fields.install.hidden);assert.equal(r.fields.modal.open,false);
 });
-test('Installed browser app keeps APK available under settings',()=>{
+test('Installed browser app never suggests a blocked installer',()=>{
  const r=rig({standalone:true});assert.ok(r.fields.install.hidden);
- r.fields.settings.onclick();r.named('Get JARVIS for Android').onclick();
- assert.ok(r.named('Download Android APK'));assert.equal(r.named('Install web app'),undefined);
+ r.fields.settings.onclick();r.named('Installation options').onclick();
+ assert.ok(!r.named('Download Android APK'));assert.equal(r.named('Install web app'),undefined);
  assert.ok(rig({native:true}).fields.install.hidden);
 });
 test('Desktop and iOS give web installation first with browser-specific guidance',async()=>{
@@ -75,7 +73,7 @@ test('Desktop and iOS give web installation first with browser-specific guidance
 test('Voice notes stay local, and phone commands point to Android without launching a search',()=>{
  const r=rig();r.speak('Remember that my car is upstairs');r.speak('Read my last note');
  assert.equal(r.fields.title.textContent,'my car is upstairs');r.speak('Answer call');
- assert.equal(r.fields.title.textContent,'Use JARVIS for Android');assert.deepEqual(r.actions,[]);
+ assert.equal(r.fields.title.textContent,'Phone controls unavailable');assert.deepEqual(r.actions,[]);
 });
 test('Web shopping list and briefing track additions and removals',()=>{
  const r=rig();r.speak('Add milk to my shopping list');r.speak('Add milk to my shopping list');
@@ -343,4 +341,19 @@ test('Lite opens apps by tap-to-speak and never arms the wake service',()=>{
  r.fields.settings.onclick();
  for(const label of ['Enable Hey Jarvis','Voice keyboard','Background listening'])assert.equal(r.named(label),undefined);
  r.fields.close.onclick();r.tick();assert.ok(!r.actions.some(a=>a[0]==='wake'));
+});
+test('Lite voice build waits for consent, then opens an app from the wake phrase',()=>{
+ const r=rig({native:true,lite:true,handsFree:true});r.tick();
+ assert.equal(r.fields.status.lastElementChild.textContent,'Ready');assert.deepEqual(r.actions,[]);
+ r.fields.wakeToggle.onclick();assert.deepEqual(r.actions,[]);r.named('While JARVIS is open').onclick();r.tick();
+ const [kind,id]=r.actions.at(-1);assert.equal(kind,'wake');
+ r.win.jarvisWake(id,'ready');r.win.jarvisWake(id,'heard','open Camera');r.tick();
+ assert.ok(r.actions.includes('camera-id'));
+});
+test('Lite voice errors distinguish silence, recognition failure and denied permission',()=>{
+ for(const [error,pattern] of [['no-speech',/No speech detected/],['no-match',/Voice language/],['not-allowed',/microphone access/i]]){
+  const r=rig({native:true,lite:true,handsFree:true});r.tick();r.fields.orb.onclick();
+  const [kind,id]=r.actions.at(-1);assert.equal(kind,'command');r.win.jarvisVoice(id,error,'');
+  assert.match(r.fields.detail.textContent,pattern);r.tick();assert.equal(r.actions.length,1);
+ }
 });
