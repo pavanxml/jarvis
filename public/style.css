@@ -151,3 +151,12 @@ h2{font-size:24px;letter-spacing:-.7px}
   footer{padding:0 0 6px}.status{font-size:10px;margin-bottom:5px}
 }
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.guide-group{border-bottom:1px solid var(--line)}
+.guide-group summary{cursor:pointer;color:inherit;padding:16px 3px;font-weight:650}
+.guide-group[open] summary{color:var(--accent)}
+#panel .guide-group .sample{border:0;padding:7px 10px;font-size:14px;color:var(--secondary)}
+.guide-group[open]{padding-bottom:10px}
+.day-card{background:linear-gradient(125deg,#124c95,#182b58);color:#fff;border-radius:18px;margin:6px 0 8px;padding:17px 20px}
+.day-card strong{display:block;font-size:clamp(30px,8vw,46px);font-weight:600;letter-spacing:-.05em}
+#panel .day-card small{color:#d6e9ff;margin:8px 0 0}
+#panel .between span{font-size:14px;color:var(--secondary)}

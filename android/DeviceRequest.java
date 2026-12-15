@@ -22,9 +22,30 @@ final class DeviceRequest {
         if(text.equals("ninety"))return 90;
         return -1;
     }
+    static boolean reelApp(String id){
+        return "com.instagram.android".equals(id)||"com.instagram.lite".equals(id)||
+            "com.google.android.youtube".equals(id)||"com.facebook.katana".equals(id)||
+            "com.zhiliaoapp.musically".equals(id);
+    }
+    static String media(String words){
+        String s=words.replaceFirst("^(?:can you |could you )?(?:please )?","").replaceFirst(" please$","");
+        String reel="(?:reels?|reals?|shorts?|videos?)";
+        String track="(?:tracks?|songs?|music|episodes?|podcasts?)";
+        String article="(?:(?:this|that|the|my|a) )?";
+        if(s.matches("swipe up|scroll down|(?:go to |move to |play |show me )?(?:the )?(?:next|another) "+reel+
+                "|(?:move|change|skip|swipe|scroll) "+article+reel+"(?: up)?"))return "reelNext";
+        if(s.matches("swipe down|scroll up|(?:go (?:back )?to |move to |play |show me )?(?:the )?(?:previous|last) "+reel+
+                "|(?:go back|back) (?:one )?"+reel))return "reelPrevious";
+        if(s.matches("pause|(?:pause|stop) "+article+"(?:playback|video|radio|"+track+")"))return "pause";
+        if(s.matches("play|resume|(?:resume|play|continue) "+article+"(?:playback|video|radio|"+track+")"))return "play";
+        if(s.matches("skip|next|skip it|(?:skip|change|switch) "+article+track+
+                "|(?:play |skip to |go to |move to )?(?:the )?(?:next|another|skip) "+track))return "next";
+        if(s.matches("previous|(?:play |go back to |go to )?(?:the )?(?:previous|last) "+track))return "previous";
+        return null;
+    }
     static DeviceRequest parse(String text){
         if(text==null||text.length()>350)return null;
-        String s=text.trim().toLowerCase(Locale.ROOT).replaceAll("\\s+"," ")
+        String s=text.trim().toLowerCase(Locale.ROOT).replace("’","'").replaceAll("\\s+"," ")
             .replaceFirst("^(?:hey[, ]+jarvis[,!. ]+)?(?:please )?","").replaceFirst("[.?!]+$","").replaceFirst(" please$","");
         if(s.matches("good morning|morning briefing|start my day"))return new DeviceRequest("briefing");
         Matcher memory=Pattern.compile("(?:take a note|make a note|remember that|note down)[, :]+(.{1,260})").matcher(s);
@@ -43,10 +64,8 @@ final class DeviceRequest {
         if(m.matches()){
             int n=amount(m.group(1));if(n>=0&&n<=100)return new DeviceRequest("volume",n,"");
         }
-        if(s.matches("pause(?: music| playback| the music)?"))return new DeviceRequest("pause");
-        if(s.matches("resume(?: music| playback| the music)?|play music"))return new DeviceRequest("play");
-        if(s.matches("(?:play (?:the )?)?(?:next|skip)(?: track| song)?"))return new DeviceRequest("next");
-        if(s.matches("(?:play (?:the )?)?previous (?:track|song)"))return new DeviceRequest("previous");
+        String control=media(s);
+        if(control!=null)return new DeviceRequest(control);
         if(s.matches("(?:open|show) (?:my )?(?:clock|alarms)"))return new DeviceRequest("clock");
         if(s.matches("(?:open|show) wi[ -]?fi settings"))return new DeviceRequest("wifi");
         if(s.matches("(?:open|show) bluetooth settings"))return new DeviceRequest("bluetooth");
@@ -67,6 +86,8 @@ final class DeviceRequest {
             }else if(h>0&&h<=12&&m.group(3)==null)return new DeviceRequest("badTime");
             return new DeviceRequest("alarm",h*60+minute,m.group(1)==null?"Alarm":m.group(1));
         }
+        DeviceRequest skill=AssistantSkills.parse(s);
+        if(skill!=null)return skill;
         if(s.matches("(?:what(?:'s| is) (?:the )?|show (?:me )?(?:the )?)?(?:weather|forecast)(?: (?:in|for) .{1,64}| today| tomorrow)?|(?:show (?:me )?)?(?:the )?(?:latest |today's )?news"))
             return new DeviceRequest("search",0,s);
         return null;

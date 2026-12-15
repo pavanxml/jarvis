@@ -13,7 +13,7 @@ import java.text.DateFormat;
 // Optional, explicitly started from the visible activity. Never starts itself at boot.
 public final class WakeService extends Service {
     static final String CHANNEL="jarvis-listening";
-    static final int NOTE=81, RESULT=82;
+    static final int NOTE=81, RESULT=82, RESPONSE=83;
     static final String STOP="com.pavanxml.jarvisvoice.STOP";
     private static final int FLAGS=PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT;
     private static WakeService active;
@@ -23,6 +23,11 @@ public final class WakeService extends Service {
     }
     private static volatile boolean requested;
     private final Handler handler=new Handler(Looper.getMainLooper());
+    private final AssistantEngine assistant=new AssistantEngine();
+    private int session;
+    static boolean readyForGesture(){
+        return active!=null&&active.available()&&!CallControl.talking(active);
+    }
     private Wake wake;
     private Voice voice;
     private TextToSpeech tts;
@@ -80,11 +85,11 @@ public final class WakeService extends Service {
     }
     private void status(String message){if(active==this&&requested)manager.notify(NOTE,note(message));}
     private void stopNow(){
-        requested=false;
+        requested=false;assistant.clear();session++;
         handler.removeCallbacksAndMessages(null);
         wake.stop();voice.stop();
         if(tts!=null)tts.stop();
-        manager.cancel(RESULT);stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();
+        manager.cancel(RESULT);manager.cancel(RESPONSE);stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();
     }
     private void fail(String reason){
         stopNow();MainActivity.backgroundStopped(reason);
@@ -114,10 +119,12 @@ public final class WakeService extends Service {
         sync();return START_NOT_STICKY;
     }
     private void sync(){
+        session++;assistant.cancel();
+        if(locked()||foreground||CallControl.talking(this))assistant.clear();
         handler.removeCallbacksAndMessages(null);wake.stop();voice.stop();if(tts!=null)tts.stop();
         if(!requested)return;
         if(!permitted()){fail("Listening stopped. Check microphone and notification permissions.");return;}
-        if(locked()){manager.cancel(RESULT);status("Paused while locked");return;}
+        if(locked()){manager.cancel(RESULT);manager.cancel(RESPONSE);status("Paused while locked");return;}
         if(foreground||review||keyboard){status(keyboard?"Paused while the voice keyboard is visible":"In JARVIS · ready when you switch apps");return;}
         if(CallControl.talking(this)){
             status("Paused during your call");handler.postDelayed(this::sync,2000);return;
@@ -130,7 +137,7 @@ public final class WakeService extends Service {
                 if(!available())return;
                 if(cmd.isEmpty())heard();else command(cmd);
             },()->{if(CallControl.talking(this))sync();else fail("The wake listener stopped. Check your microphone.");});
-        },600);
+        },240);
     }
     private void heard(){
         if(!available())return;
@@ -155,8 +162,21 @@ public final class WakeService extends Service {
         if(tts!=null&&tts.isSpeaking())handler.postDelayed(this::resumeAfterSpeech,350);
         else sync();
     }
+    private void reply(String text){
+        if(!available()||CallControl.talking(this))return;
+        status("Reply ready");
+        if(canSpeak&&getSharedPreferences("voice",MODE_PRIVATE).getBoolean("sound",true)){
+            tts.setLanguage(Locale.forLanguageTag(getSharedPreferences("voice",MODE_PRIVATE).getString("lang","en-IN")));
+            tts.speak(text,TextToSpeech.QUEUE_FLUSH,null,"reply");
+        }else{
+            manager.notify(RESPONSE,new Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.ic_btn_speak_now)
+                .setContentTitle("JARVIS").setContentText(text).setStyle(new Notification.BigTextStyle().bigText(text))
+                .setVisibility(Notification.VISIBILITY_SECRET).setTimeoutAfter(30000).setAutoCancel(true).build());
+        }
+        handler.postDelayed(this::resumeAfterSpeech,450);
+    }
     private void command(String text){
-        if(!available())return;
+        if(!available()||CallControl.talking(this))return;
         if(SpokenName.answer(text)){
             handler.removeCallbacksAndMessages(null);wake.stop();voice.stop();
             String error=CallControl.answer(this);
@@ -172,12 +192,17 @@ public final class WakeService extends Service {
                 .setContentTitle("JARVIS · Review request").setContentText("Tap to check the recipient")
                 .setVisibility(Notification.VISIBILITY_PRIVATE).setContentIntent(pending)
                 .setTimeoutAfter(35000L).setAutoCancel(true).build());
-            status("Check the notification");handler.postDelayed(this::sync,1300);return;
+            reply("Check the notification to review the recipient.");return;
         }
         DeviceRequest device=DeviceRequest.parse(text);
         if(device!=null){
             try{
-                Intent action=DeviceTools.external(device);
+                if(device.kind.equals("reelNext")||device.kind.equals("reelPrevious")){
+                    int token=session;
+                    ReelService.move(device.kind.equals("reelNext"),message->{if(token==session)reply(message);});
+                    return;
+                }
+                Intent action=DeviceTools.external(this,device);
                 if(action!=null){
                     action.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                     PendingIntent open=PendingIntent.getActivity(this,5,action,PendingIntent.FLAG_CANCEL_CURRENT|PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_ONE_SHOT);
@@ -185,23 +210,22 @@ public final class WakeService extends Service {
                         .setContentTitle("JARVIS · "+device.kind).setContentText("Tap to continue")
                         .setTimeoutAfter(35000L).setVisibility(Notification.VISIBILITY_PRIVATE)
                         .setAutoCancel(true).setContentIntent(open).build());
-                    status("Check the notification");
+                    reply("Tap the Jarvis notification to continue.");
                 }else{
-                    String answer=DeviceTools.apply(this,device);
-                    status(device.kind.equals("list")?"Shopping list":device.kind.equals("readNote")?"Saved note":answer);
-                    if(canSpeak&&getSharedPreferences("voice",MODE_PRIVATE).getBoolean("sound",true))
-                        tts.speak(answer,TextToSpeech.QUEUE_FLUSH,null,"device");
+                    status("Working on your request…");
+                    assistant.run(this,device,this::reply);
                 }
-            }catch(RuntimeException e){status("Action unavailable");}
-            handler.postDelayed(this::resumeAfterSpeech,3500);return;
+            }catch(RuntimeException e){reply(device.kind.equals("homeDashboard")?"Set up the Home Assistant app first.":"This action is unavailable.");}
+            return;
         }
         String target=SpokenName.clean(text);
         if(target.equals("stop")||target.equals("stoplistening")||target.equals("turnoff")){fail("");return;}
         if(SpokenName.time(target)||SpokenName.date(target)){
             String msg=(SpokenName.time(target)?DateFormat.getTimeInstance(DateFormat.SHORT):DateFormat.getDateInstance(DateFormat.FULL)).format(new Date());
-            status(msg);
-            if(canSpeak&&getSharedPreferences("voice",MODE_PRIVATE).getBoolean("sound",true))tts.speak(msg,TextToSpeech.QUEUE_FLUSH,null,"time");
-            handler.postDelayed(this::sync,4000);return;
+            reply(msg);return;
+        }
+        if(text.matches("(?i)(?:show|open) (?:my |the )?dashboard[.!?]?")){
+            reply(DeviceTools.apply(this,new DeviceRequest("briefing")));return;
         }
         PackageManager pm=getPackageManager();
         Intent found=null;
@@ -222,13 +246,13 @@ public final class WakeService extends Service {
         manager.notify(RESULT,new Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setContentTitle(title).setContentText("Tap to continue").setContentIntent(launch)
             .setTimeoutAfter(45000L).setAutoCancel(true).setVisibility(Notification.VISIBILITY_PRIVATE).build());
-        status("Check the app notification");handler.postDelayed(this::sync,1300);
+        reply(found==null?"I couldn’t match that. Try another command or check the Jarvis guide.":"Tap the notification to open the app.");
     }
     @Override public IBinder onBind(Intent i){return null;}
     @Override public void onDestroy(){
-        requested=false;active=null;
+        requested=false;active=null;session++;assistant.clear();
         if(registered)unregisterReceiver(screen);
-        handler.removeCallbacksAndMessages(null);wake.stop();voice.stop();manager.cancel(RESULT);
+        handler.removeCallbacksAndMessages(null);wake.stop();voice.stop();manager.cancel(RESULT);manager.cancel(RESPONSE);
         if(tts!=null)tts.shutdown();
         super.onDestroy();
     }

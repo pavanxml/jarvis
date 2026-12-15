@@ -99,7 +99,7 @@ function controls(){
   toggle.hidden=!!$('actions').children.length&&document.body.dataset.mode==='warn';
 }
 function pause(){
-  turn++;wake.stop();voice.stop();voice.silence();clearTimeout(repeatTimer);ai?.abort();ai=null;
+  bridge?.cancelReply?.();turn++;wake.stop();voice.stop();voice.silence();clearTimeout(repeatTimer);ai?.abort();ai=null;
 }
 function reset(){pause();blockedApp='';defaultState();schedule()}
 function disableWake(){
@@ -127,17 +127,17 @@ const wake=wakeController({
   },
   onReady(){
     status('Waiting for “Hey Jarvis”','waiting');
-    const tip='Say “Hey Jarvis” and an app name.';
+    const tip=bridge?'Say “Hey Jarvis” followed by a command.':'Say “Hey Jarvis” and an app name.';
     if(voicePanel)voicePanel.textContent=tip;
     if(blockedApp){blockedNotice();return}
-    if(!$('actions').hidden)return;
+    if(!$('actions').hidden||($('title').className==='long'&&bridge))return;
     show('How can I help?');
     controls();
   },
   onListening(resuming=false){
     if(!resuming)cue();
     status('Listening','listen');show('Listening…');
-    if(voicePanel)voicePanel.textContent='Listening… Say an app name.';
+    if(voicePanel)voicePanel.textContent='Listening…';
   },
   onWake(cmd,cued){
     if(!hands||(modal.open&&!voicePanel)||!allowed())return;
@@ -232,6 +232,71 @@ function backgroundPanel(){
     element('p','Tap the notification for app launches or outgoing calls. Use Stop to turn listening off.'),
     button('Start with notification',()=>{bridge.preferences(lang,sound);bridge.enableBackground()},'primary','mic'));
 }
+function reelPanel(){
+  openPanel('Reel controls');
+  const enabled=bridge.reelControlsEnabled();
+  panel.append(element('p','Say “Hey Jarvis, next reel” or “Hey Jarvis, previous reel” while watching a short video in portrait mode.'),
+    element('p','Android Accessibility lets JARVIS check the foreground app name and swipe once per request in Instagram, YouTube, Facebook or TikTok. It does not read, store or share screen contents. It can also scroll a normal feed in those apps.'),
+    element('small','In Android Accessibility, select JARVIS reel controls to enable or disable it.'),
+    button(enabled?'Manage reel controls':'Open Accessibility settings',()=>bridge.openReelSettings(),'primary'),
+    bridge.backgroundEnabled()?element('p','Background listening is on. Switch to a reel to try it.'):button('Set up background listening',backgroundPanel),
+    button('Back to settings',settings));
+}
+function lookupsPanel(){
+  openPanel('Online answers');
+  const on=bridge.onlineAnswers();
+  panel.append(element('p','City names go to Open-Meteo. Encyclopedia topics go to Wikipedia. Your microphone audio and GPS location are not part of these requests.'),
+    element('p','Try “Weather in Chennai tomorrow” or “What is gravity?” When connected, Gemini handles general questions instead.'),
+    element('small','Weather by Open-Meteo, place data by GeoNames. Wikipedia summaries are available under CC BY-SA.'),
+    button(on?'Turn off lookups':'Enable lookups',()=>{bridge.allowLookups(!on);settings()},'primary'),
+    button('Back to settings',settings));
+}
+function geminiLabel(){
+  if(bridge.personalGemini?.())return bridge.geminiEnabled()?'On':'Off';
+  return bridge.geminiEnabled()?'On this session':'Connect';
+}
+function dashboard(){
+  openPanel('Today');
+  panelListening();
+  const card=element('section','','day-card');
+  const clock=element('strong'),day=element('div');
+  const data=JSON.parse(bridge.dashboard());
+  function update(){
+    const now=new Date();
+    clock.textContent=now.toLocaleTimeString(lang,{hour:'numeric',minute:'2-digit'});
+    day.textContent=now.toLocaleDateString(lang,{weekday:'long',day:'numeric',month:'long'});
+  }
+  update();
+  const refresh=setInterval(update,15000);
+  dismiss=()=>clearInterval(refresh);
+  card.append(clock,day);
+  if(data.battery)card.append(element('small',data.battery));
+  panel.append(card);
+  const items=data.count||0;
+  for(const [name,value] of [['Shopping list',items+(items===1?' item':' items')],['Background listening',bridge.backgroundEnabled()?'On':'Off'],['Home Assistant',data.connected?'Configured':'Off'],['Gemini',bridge.geminiEnabled()?geminiLabel():'Off']]){
+    const row=element('div',name,'between');row.append(element('span',value));panel.append(row);
+  }
+  panel.append(button('Command guide',guide),button('Settings',settings));
+}
+function skillGuide(){
+  const groups=[
+    ['Daily essentials','Show my dashboard','Good morning','What time is it?','What is my battery level?','Set a timer for five minutes','Remind me to stretch in ten minutes','Create a meeting tomorrow at 3 PM','Remember that my book is upstairs','Read my last note'],
+    ['Music & short videos','Change the song','Play the previous track','Pause music','Resume music','Play jazz radio','Play a science podcast','Next reel','Move that reel','Previous reel'],
+    ['Questions & learning','What is gravity?','Ask Gemini why the sky is blue','Calculate twenty five times eight','Convert two cups to milliliters','How do I make chai?','Repeat that'],
+    ['Around town','Weather in Chennai tomorrow','Show the latest news','Traffic to Mumbai','Directions to Mumbai'],
+    ['Family & games','Quiz me','My answer is eight','Next question','Tell me a joke','Tell me a bedtime story','Flip a coin','Roll the dice'],
+    ['Home & routines','Start my study routine','Good night','Turn on the light','Turn off the fan','Switch on the TV','Turn off the AC','Show my cameras'],
+    ['Contacts & shopping','Call Alex','Find contact Alex','Answer call','Text Alex saying See you soon','WhatsApp to Alex saying See you soon','Add milk to my shopping list','Read my shopping list','Show my Amazon orders'],
+    ['Phone & apps','Open YouTube','Open Spotify','Open contacts','Open my calendar','Open phone settings','Volume up','Stop listening']
+  ];
+  panel.append(element('small','Start each request with “Hey Jarvis”. For longer questions, wait for the tone. Some requests open another app for review.'));
+  for(const [title,...phrases] of groups){
+    const section=element('details','','guide-group');
+    section.append(element('summary',title));
+    for(const phrase of phrases)section.append(element('div',phrase,'sample'));
+    panel.append(section);
+  }
+}
 function keyboardPanel(){
   openPanel('Voice keyboard');
   const info=element('p','Enable JARVIS Voice as an optional keyboard in Android settings. Select it in a chat, then turn on Hey Jarvis on the keyboard.');
@@ -257,15 +322,24 @@ function settings(){
   soundRow.append(toggle);
   const aiInfo=element('small','Checking voice tools…');
   if(bridge){
+    if(bridge.dashboard)panel.append(button('Today',dashboard));
+    if(bridge.configureGemini)panel.append(
+      button('Gemini · '+geminiLabel(),()=>bridge.configureGemini()),
+      button('Online answers · '+(bridge.onlineAnswers()?'On':'Off'),lookupsPanel),
+      button('Reel controls · '+(bridge.reelControlsEnabled()?'On':'Off'),reelPanel),
+      button('Home Assistant',()=>bridge.configureHome()));
     if(bridge.answering)panel.append(button('Voice answering · '+(bridge.answering()?'On':'Off'),answeringPanel,'pill','mic'));
+
     panel.append(button('Voice keyboard',keyboardPanel,'pill','mic'));
+
     if(!bridge.backgroundEnabled?.())panel.append(button('Background listening',backgroundPanel));
     else panel.append(button('Stop background listening',()=>{bridge.endBackground();closePanel()}));
   }else panel.append(button('Get JARVIS for Android',installation,'pill','install'));
   panel.append(field('Voice language',select),soundRow,button(hands?'Turn off Hey Jarvis':'Enable Hey Jarvis',toggleHands,'pill','wave'),
     button('Manage app shortcuts',()=>appsPanel(true),'pill','grid'),button('Command guide',guide,'pill','help'),
     element('br'),element('br'),aiInfo,element('small','Voice input may be processed by your speech provider.'));
-  aiReady().then(ok=>aiInfo.textContent=ok?'On-device AI is ready for general questions.':'Voice commands available.');
+  if(bridge?.personalGemini?.())aiInfo.textContent='Personal APK · Keep this file private. When Gemini is on, general questions are sent to Google as text.';
+  else aiReady().then(ok=>aiInfo.textContent=ok?'On-device AI is ready for general questions.':'Voice commands available.');
 }
 function panelListening(){
   const hint=element('p',hands?'Starting voice input…':'Enable “Hey Jarvis” to open apps by voice.');
@@ -276,7 +350,9 @@ function panelListening(){
 function guide(){
   openPanel('Command guide');
   panelListening();
+  if(bridge?.configureGemini){skillGuide();return}
   const phone=bridge?['Call Alex','Find contact Alex','Answer call','Text Alex saying See you soon','Set an alarm for 7 AM','Remind me to stretch in ten minutes','Add milk to my shopping list','Read my shopping list','What is my battery level?','Volume up','Pause music','Next song','Weather in Chennai','Good morning','Remember that I parked on level two','Read my last note','Open my calendar','Open contacts','Open phone settings']:[];
+
   const web=bridge?[]:['Good morning','Add milk to my shopping list','Read my shopping list','Remove milk from my shopping list','Remember that I parked on level two','Read my last note','Weather in Chennai'];
   for(const s of [...phone,...samples,...web,'WhatsApp to Alex saying See you soon','Open calculator','Wikipedia solar system','Open all apps']){
     panel.append(element('div',bridge?s:'Hey Jarvis, '+s[0].toLowerCase()+s.slice(1),'sample'));
@@ -440,10 +516,11 @@ function shopping(cmd){
 function run(text){
   if(inCall||appPaused)return;
   pause();blockedApp='';controls();
+  if(bridge?.dashboard&&/^(?:hey[, ]+jarvis[, ]+)?(?:show|open) (?:my |the )?dashboard[.!?]?$/i.test(text.trim())){dashboard();return}
   if(bridge?.phoneCommand?.(text)||bridge?.deviceCommand?.(text)){
     status('JARVIS','busy');show('One moment…');
     const id=turn;
-    setTimeout(()=>{if(id===turn&&!inCall&&!document.hidden)reset()},4200);
+    setTimeout(()=>{if(id===turn&&!inCall&&!document.hidden)reset()},12500);
     return;
   }
   const extra=extras(), cmd=J.parse(text,extra);
@@ -482,9 +559,9 @@ function installation(){
   const android=/Android/i.test(navigator.userAgent);
   const apk=element('section','','install-choice');
   const download=element('a','Download Android APK',android?'primary':'pill');
-  download.href='./JARVIS-1.3.apk';download.download='JARVIS-1.3.apk';download.prepend(icon('install',18));
-  apk.append(element('h3','Android app'),element('small','Version 1.3 · Android 8+ · 55.5 MB'),
-    element('p','Use voice calling, contacts and background listening. Open the downloaded file to install or update.'),
+  download.href='./JARVIS-1.4.1.apk';download.download='JARVIS-1.4.1.apk';download.prepend(icon('install',18));
+  apk.append(element('h3','Android app'),element('small','Version 1.4.1 · Android 8+ · 55.5 MB'),
+    element('p','Control music and reels by voice. Enable background listening in Settings. Gemini is optional and uses your own key.'),
     download);
   const web=element('section','','install-choice');
   web.append(element('h3','Web app'));
@@ -515,7 +592,8 @@ if(!bridge){
   $('install').hidden=true;
   window.jarvisUnavailable=()=>{reset();show('App unavailable','Check that the app is still installed.',[button('All apps',()=>appsPanel()),button('Try again',reset)])};
   window.jarvisBack=()=>{if(modal.open)closePanel();else if(voice.listening||voice.speaking)reset();else bridge.leave()};
-  window.jarvisResume=()=>{appPaused=false;if(!inCall&&!modal.open)reset();else schedule(400)};
+  window.jarvisGeminiChanged=()=>{if(modal.open)settings()};
+  window.jarvisResume=()=>{appPaused=false;if(modal.open&&$('heading').textContent==='Reel controls'){reelPanel();return}if(!inCall&&!modal.open)reset();else schedule(400)};
   window.jarvisInCall=busy=>{
     inCall=busy;pause();
     if(busy){
@@ -524,7 +602,14 @@ if(!bridge){
       $('wakeToggle').hidden=true;$('orb').disabled=true;
     }else{$('orb').disabled=false;reset()}
   };
-  window.jarvisPhoneStatus=message=>{if(!inCall&&!document.hidden){pause();respond(message)}};
+  window.jarvisPhoneStatus=message=>{if(!inCall&&!document.hidden){
+    pause();
+    const options=[];
+    if(message.includes('Connect Gemini')&&bridge.configureGemini)options.push(button('Gemini settings',settings));
+    if(message.includes('online answers')&&bridge.onlineAnswers)options.push(button('Online answers',lookupsPanel));
+    if(message.includes('reel controls')&&bridge.reelControlsEnabled)options.push(button('Set up reels',reelPanel));
+    respond(message,'',options);
+  }};
   window.jarvisAnswerChanged=enabled=>{
     closePanel();reset();
     show(enabled?'Voice answering on':'Voice answering off',enabled?'Say “Hey Jarvis, answer call”.':'Phone permission is required to answer.');

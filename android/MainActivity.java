@@ -28,7 +28,9 @@ public final class MainActivity extends Activity {
     private Voice voice;
     private Wake wake;
     private TextToSpeech tts;
-    private boolean ready,visible;
+    private final AssistantEngine assistant=new AssistantEngine();
+    private boolean ready;
+    private volatile boolean visible;
     private boolean inCall;
     private final Handler monitor=new Handler(Looper.getMainLooper());
     private final Runnable checkCalls=new Runnable(){
@@ -37,7 +39,7 @@ public final class MainActivity extends Activity {
             boolean busy=CallControl.talking(MainActivity.this);
             if(inCall!=busy){
                 inCall=busy;
-                if(busy){wake.stop();voice.stop();if(tts!=null)tts.stop();}
+                if(busy){assistant.clear();wake.stop();voice.stop();if(tts!=null)tts.stop();}
                 js("window.jarvisInCall?.("+busy+")");
             }
             monitor.postDelayed(this,1200);
@@ -48,6 +50,7 @@ public final class MainActivity extends Activity {
 
     public void onCreate(Bundle saved){
         super.onCreate(saved);
+        Gemini.initialize(this);
         current=new java.lang.ref.WeakReference<>(this);
         voice=new Voice(this);wake=new Wake(this);
         FrameLayout root=new FrameLayout(this);
@@ -146,6 +149,43 @@ public final class MainActivity extends Activity {
         js("window.jarvisAnswerChanged?.("+enabled+")");
     }
     public final class Bridge {
+        @JavascriptInterface public boolean reelControlsEnabled(){return ReelService.enabled();}
+        @JavascriptInterface public void openReelSettings(){
+            runOnUiThread(()->{
+                if(!visible||!CallControl.unlocked(MainActivity.this))return;
+                try{startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));}
+                catch(ActivityNotFoundException ex){problem();}
+            });
+        }
+        @JavascriptInterface public String dashboard(){
+            if(!visible||!CallControl.unlocked(MainActivity.this))return "{}";
+            try{
+                int count=getSharedPreferences("lists",MODE_PRIVATE).getStringSet("shopping",Collections.emptySet()).size();
+                return new JSONObject().put("battery",DeviceTools.apply(MainActivity.this,new DeviceRequest("battery")))
+                    .put("count",count).put("connected",HomeControl.paired(MainActivity.this)).toString();
+            }catch(Exception ex){return "{}";}
+        }
+        @JavascriptInterface public boolean personalGemini(){return Gemini.personal();}
+        @JavascriptInterface public boolean geminiEnabled(){return Gemini.enabled();}
+        @JavascriptInterface public void configureGemini(){
+            runOnUiThread(()->{
+                if(visible&&CallControl.unlocked(MainActivity.this))Gemini.setup(MainActivity.this,()->{
+                    assistant.clear();js("window.jarvisGeminiChanged?.()");
+                });
+            });
+        }
+        @JavascriptInterface public boolean onlineAnswers(){return AssistantEngine.online(MainActivity.this);}
+        @JavascriptInterface public void allowLookups(boolean on){
+            if(!visible||!CallControl.unlocked(MainActivity.this))return;
+            getSharedPreferences("voice",MODE_PRIVATE).edit().putBoolean("lookups",on).apply();
+            runOnUiThread(assistant::clear);
+        }
+        @JavascriptInterface public void configureHome(){
+            runOnUiThread(()->{
+                if(visible&&CallControl.unlocked(MainActivity.this))HomeControl.setup(MainActivity.this);
+            });
+        }
+        @JavascriptInterface public void cancelReply(){runOnUiThread(assistant::cancel);}
         @JavascriptInterface public boolean answering(){return CallControl.enabled(MainActivity.this);}
         @JavascriptInterface public void setAnswer(boolean enable){
             runOnUiThread(()->{
@@ -189,10 +229,12 @@ public final class MainActivity extends Activity {
             runOnUiThread(()->{
                 if(!visible||!CallControl.unlocked(MainActivity.this)||CallControl.talking(MainActivity.this))return;
                 try{
-                    Intent target=DeviceTools.external(r);
-                    if(target==null)phoneStatus(DeviceTools.apply(MainActivity.this,r));
+                    Intent target=DeviceTools.external(MainActivity.this,r);
+                    if(target==null)assistant.run(MainActivity.this,r,answer->{
+                        if(visible&&!inCall&&CallControl.unlocked(MainActivity.this))phoneStatus(answer);
+                    });
                     else startActivity(target);
-                }catch(RuntimeException e){phoneStatus("This action isn’t available here.");}
+                }catch(RuntimeException e){phoneStatus(r.kind.equals("homeDashboard")?"Open the Home Assistant app after installing and pairing it.":"This action isn’t available here.");}
             });
             return true;
         }
@@ -287,7 +329,7 @@ public final class MainActivity extends Activity {
     }
     @Override public void onStop(){
         monitor.removeCallbacksAndMessages(null);
-        visible=false;wake.stop();voice.stop();tts.stop();pending=null;denied=null;
+        visible=false;assistant.clear();wake.stop();voice.stop();tts.stop();pending=null;denied=null;
         js("window.jarvisPause?.()");WakeService.activityVisible(false);super.onStop();
     }
     @Override public void onBackPressed(){js("window.jarvisBack ? window.jarvisBack() : JarvisAndroid.leave()");}

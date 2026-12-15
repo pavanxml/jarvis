@@ -10,8 +10,33 @@ import android.view.KeyEvent;
 import java.util.*;
 
 final class DeviceTools {
-    static Intent external(DeviceRequest r){
+    static Intent external(Context c,DeviceRequest r){
         switch(r.kind){
+            case "orders":return new Intent(Intent.ACTION_VIEW,Uri.parse("https://www.amazon.in/gp/your-account/order-history"));
+            case "homeDashboard":
+                Intent home=c.getPackageManager().getLaunchIntentForPackage("io.homeassistant.companion.android");
+                if(home==null)throw new ActivityNotFoundException("Home Assistant");
+                return home;
+            case "music":
+                Intent play=new Intent(android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH)
+                    .putExtra(android.app.SearchManager.QUERY,r.label);
+                if(play.resolveActivity(c.getPackageManager())!=null)return play;
+                return new Intent(Intent.ACTION_VIEW,Uri.parse("https://music.youtube.com/search?q="+Uri.encode(r.label)));
+            case "traffic":
+                return new Intent(Intent.ACTION_VIEW,Uri.parse(r.label.isEmpty()?"https://www.google.com/maps/@?api=1&map_action=map&layer=traffic":
+                    "https://www.google.com/maps/dir/?api=1&travelmode=driving&destination="+Uri.encode(r.label)));
+            case "event":
+                Intent edit=new Intent(Intent.ACTION_INSERT,android.provider.CalendarContract.Events.CONTENT_URI)
+                    .putExtra(android.provider.CalendarContract.Events.TITLE,r.label);
+                if(r.value>=0){
+                    Calendar begin=Calendar.getInstance();
+                    begin.add(Calendar.DAY_OF_YEAR,r.value/1440);
+                    begin.set(Calendar.HOUR_OF_DAY,r.value/60%24);begin.set(Calendar.MINUTE,r.value%60);
+                    begin.set(Calendar.SECOND,0);begin.set(Calendar.MILLISECOND,0);
+                    edit.putExtra(android.provider.CalendarContract.EXTRA_EVENT_BEGIN_TIME,begin.getTimeInMillis());
+                    edit.putExtra(android.provider.CalendarContract.EXTRA_EVENT_END_TIME,begin.getTimeInMillis()+3600000L);
+                }
+                return edit;
             case "calendar":return new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_CALENDAR);
             case "contacts":return new Intent(Intent.ACTION_VIEW,android.provider.ContactsContract.Contacts.CONTENT_URI);
             case "dialer":return new Intent(Intent.ACTION_DIAL);
@@ -36,6 +61,14 @@ final class DeviceTools {
         AudioManager audio=context.getSystemService(AudioManager.class);
         int music=AudioManager.STREAM_MUSIC;
         switch(r.kind){
+            case "reelNext":case "reelPrevious":
+                return "Enable reel controls and background listening in Settings, then switch to your short video.";
+            case "bedtime":
+                apply(context,new DeviceRequest("pause"));
+                return "Good night. I requested a pause. "+apply(context,new DeviceRequest("battery"));
+            case "focus":
+                apply(context,new DeviceRequest("pause"));
+                return "I requested a pause. Your study session starts now. "+apply(context,new DeviceRequest("readNote"));
             case "briefing":
                 String now=java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.FULL,java.text.DateFormat.SHORT).format(new Date());
                 int count=context.getSharedPreferences("lists",Context.MODE_PRIVATE).getStringSet("shopping",Collections.emptySet()).size();
@@ -58,9 +91,11 @@ final class DeviceTools {
             case "play":case "pause":case "next":case "previous":
                 int code=r.kind.equals("play")?KeyEvent.KEYCODE_MEDIA_PLAY:r.kind.equals("pause")?KeyEvent.KEYCODE_MEDIA_PAUSE:
                     r.kind.equals("next")?KeyEvent.KEYCODE_MEDIA_NEXT:KeyEvent.KEYCODE_MEDIA_PREVIOUS;
-                audio.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN,code));
-                audio.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_UP,code));
-                return "Media command sent.";
+                long pressed=android.os.SystemClock.uptimeMillis();
+                audio.dispatchMediaKeyEvent(new KeyEvent(pressed,pressed,KeyEvent.ACTION_DOWN,code,0));
+                audio.dispatchMediaKeyEvent(new KeyEvent(pressed,android.os.SystemClock.uptimeMillis(),KeyEvent.ACTION_UP,code,0));
+                return r.kind.equals("play")?"Play requested.":r.kind.equals("pause")?"Pause requested.":
+                    r.kind.equals("next")?"Next track requested.":"Previous track requested.";
             case "list":case "add":case "remove":
                 SharedPreferences prefs=context.getSharedPreferences("lists",Context.MODE_PRIVATE);
                 Set<String> items=new TreeSet<>(prefs.getStringSet("shopping",Collections.emptySet()));

@@ -5,8 +5,9 @@ $sdk=if($env:ANDROID_HOME){$env:ANDROID_HOME}else{"$env:LOCALAPPDATA\Android\Sdk
 $bt="$sdk\build-tools\36.0.0"
 $api="$sdk\platforms\android-36\android.jar"
 $deps="$PSScriptRoot\deps"
-$out="$PSScriptRoot\build"
+$out="$PSScriptRoot\build\v1.4.1"
 $web=(Resolve-Path ..\public).Path
+if(Test-Path -LiteralPath "$web\personal"){throw "Private assets must never be present in public"}
 $output=(New-Item -ItemType Directory -Force -Path ..\..\outputs).FullName
 $env:JAVA_HOME=$javaHome
 function Assert-JarvisToolSuccess([string]$step){if ($LASTEXITCODE -ne 0) {throw "$step failed ($LASTEXITCODE)"}}
@@ -27,6 +28,7 @@ Assert-JarvisToolSuccess 'class packaging'
 Assert-JarvisToolSuccess 'dex'
 $zip=[IO.Compression.ZipFile]::Open("$out\raw.apk",[IO.Compression.ZipArchiveMode]::Update)
 try{
+    if($zip.GetEntry('assets/personal/gemini.key')){throw 'Private credentials in public build'}
     [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,"$out\dex\classes.dex",'classes.dex')
     [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,"$deps\model.zip",'assets/model.zip',[IO.Compression.CompressionLevel]::NoCompression)
     foreach ($abi in @('arm64-v8a','armeabi-v7a','x86_64','x86')){
@@ -52,9 +54,9 @@ try{
         & "$javaHome\bin\keytool.exe" -genkeypair -keystore $key -storepass:env JARVIS_STORE_PASS -alias jarvis -keyalg RSA -keysize 3072 -validity 10000 -dname 'CN=JARVIS Personal'
         Assert-JarvisToolSuccess 'signing key generation'
     }
-    & "$javaHome\bin\java.exe" -jar "$bt\lib\apksigner.jar" sign --ks $key --ks-pass env:JARVIS_STORE_PASS --v4-signing-enabled false --out "$output\JARVIS.apk" "$out\aligned.apk"
+    & "$javaHome\bin\java.exe" -jar "$bt\lib\apksigner.jar" sign --ks $key --ks-pass env:JARVIS_STORE_PASS --v4-signing-enabled false --out "$output\JARVIS-1.4.1.apk" "$out\aligned.apk"
     Assert-JarvisToolSuccess 'sign'
 }finally{$env:JARVIS_STORE_PASS=$null}
-& "$javaHome\bin\java.exe" -jar "$bt\lib\apksigner.jar" verify --verbose "$output\JARVIS.apk"
+& "$javaHome\bin\java.exe" -jar "$bt\lib\apksigner.jar" verify --verbose "$output\JARVIS-1.4.1.apk"
 Assert-JarvisToolSuccess 'signature check'
-Get-Item -LiteralPath "$output\JARVIS.apk" | Select-Object Name,Length
+Get-Item -LiteralPath "$output\JARVIS-1.4.1.apk" | Select-Object Name,Length

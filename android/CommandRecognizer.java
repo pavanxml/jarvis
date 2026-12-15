@@ -15,7 +15,7 @@ final class CommandRecognizer extends Recognizer {
     private Recognizer second;
     private String gate,finalResult="{}";
     CommandRecognizer(Model model)throws IOException {
-        super(model,16000,"[\"hey jarvis\",\"open youtube\",\"open you tube\",\"open whats app\",\"open google\",\"open chrome\",\"call mom\",\"call dad\",\"call\",\"answer call\",\"answer the call\",\"do not answer\",\"don't answer\",\"stop\",\"[unk]\"]");
+        super(model,16000,"[\"hey jarvis\",\"open youtube\",\"open you tube\",\"open whats app\",\"open google\",\"open chrome\",\"call mom\",\"call dad\",\"call\",\"answer call\",\"answer the call\",\"do not answer\",\"don't answer\",\"stop\",\"please\",\"next reel\",\"previous reel\",\"change the reel\",\"move that reel\",\"next real\",\"previous real\",\"next video\",\"next short\",\"skip this reel\",\"swipe up\",\"swipe down\",\"scroll up\",\"scroll down\",\"next song\",\"previous song\",\"skip this track\",\"change the song\",\"play music\",\"pause music\",\"resume music\",\"what time is it\",\"tell me a joke\",\"good morning\",\"hello\",\"cancel\",\"[unk]\"]");
         this.model=model;
     }
     @Override public boolean acceptWaveForm(short[] input,int length){

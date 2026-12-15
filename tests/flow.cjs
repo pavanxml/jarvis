@@ -50,7 +50,7 @@ test('Android Install offers the signed release before the web prompt',async()=>
  r.fields.install.onclick();
  assert.equal(r.fields.panel.children[0].children[0].textContent,'Android app');
  const apk=r.named('Download Android APK');
- assert.equal(apk.href,'./JARVIS-1.3.apk');assert.equal(apk.download,'JARVIS-1.3.apk');
+ assert.equal(apk.href,'./JARVIS-1.4.1.apk');assert.equal(apk.download,'JARVIS-1.4.1.apk');
  assert.equal(prompts,0);
  await r.named('Install web app').onclick();assert.equal(prompts,1);
  r.events.appinstalled();assert.ok(r.fields.install.hidden);assert.equal(r.fields.modal.open,false);
@@ -274,4 +274,62 @@ test('Phone and media commands remain on the Android bridge, other requests stil
  r.win.jarvisPhoneStatus('Media volume 40%.');assert.equal(r.fields.title.textContent,'Media volume 40%.');
  r.tick();r.win.jarvisWake(r.actions.at(-1)[1],'heard','open Camera');
  assert.equal(r.actions.at(-1),'camera-id');assert.deepEqual(calls,['volume down','open Camera']);
+});
+test('Android setup asks before going to Accessibility or enabling lookups',()=>{
+ const r=rig({native:true});
+ let enabled=false,online=false;
+ Object.assign(r.win.JarvisAndroid,{
+   configureGemini(){r.actions.push('gemini dialog')},geminiEnabled:()=>false,
+   openReelSettings(){r.actions.push('Android settings')},reelControlsEnabled:()=>enabled,
+   onlineAnswers:()=>online,allowLookups:v=>online=v,backgroundEnabled:()=>false
+ });
+ r.fields.settings.onclick();
+ r.named('Reel controls · Off').onclick();
+ assert.equal(r.fields.heading.textContent,'Reel controls');
+ assert.deepEqual(r.actions,[]);
+ r.named('Open Accessibility settings').onclick();
+ assert.deepEqual(r.actions,['Android settings']);
+ enabled=true;r.win.jarvisResume();assert.ok(r.named('Manage reel controls'));
+ r.named('Back to settings').onclick();
+ r.named('Online answers · Off').onclick();
+ assert.equal(online,false);r.named('Enable lookups').onclick();
+ assert.equal(online,true);r.named('Online answers · On').onclick();
+ r.named('Turn off lookups').onclick();assert.equal(online,false);
+ r.named('Gemini · Connect').onclick();assert.equal(r.actions.at(-1),'gemini dialog');
+ r.named('Command guide').onclick();
+ for(const example of ['Change the song','Move that reel','Tell me a bedtime story','Ask Gemini why the sky is blue','Show my Amazon orders'])assert.ok(r.named(example));
+});
+test('Android sends one wake command exactly once and ignores late output when paused',()=>{
+ const r=rig({native:true,enabled:true});r.tick();
+ const id=r.actions.at(-1)[1];
+ r.win.JarvisAndroid.deviceCommand=s=>{r.actions.push(s);return true};
+ r.win.jarvisWake(id,'heard','change the song');
+ r.win.jarvisWake(id,'heard','change the song');
+ assert.equal(r.actions.filter(e=>e==='change the song').length,1);
+ r.visibility(true);
+ r.win.jarvisPhoneStatus('stale reply');
+ assert.notEqual(r.fields.title.textContent,'stale reply');
+});
+test('Android dashboard shows local status and leaves personal items private',()=>{
+ const r=rig({native:true,enabled:true});r.tick();
+ Object.assign(r.win.JarvisAndroid,{dashboard:()=>JSON.stringify({count:2,connected:false,battery:'Battery at 80%.'}),backgroundEnabled:()=>true,geminiEnabled:()=>false});
+ const id=r.actions.at(-1)[1];r.win.jarvisWake(id,'heard','show my dashboard');
+ assert.equal(r.fields.heading.textContent,'Today');assert.ok(r.named('2 items'));assert.ok(r.named('Battery at 80%.'));
+ r.fields.close.onclick();assert.equal(r.fields.modal.open,false);
+});
+test('personal Android build uses Gemini on launch and never asks to type a key',()=>{
+ const r=rig({native:true});let active=true;
+ Object.assign(r.win.JarvisAndroid,{
+   configureGemini(){active=!active;r.win.jarvisGeminiChanged()},
+   personalGemini:()=>true,geminiEnabled:()=>active,onlineAnswers:()=>false,
+   reelControlsEnabled:()=>false,backgroundEnabled:()=>false
+ });
+ r.fields.settings.onclick();
+ assert.equal(r.named('Gemini · Connect'),undefined);
+ r.named('Gemini · On').onclick();
+ assert.equal(active,false);
+ r.named('Gemini · Off').onclick();
+ assert.equal(active,true);
+ assert.ok(r.named('Gemini · On'));
+ assert.equal(r.dynamic.some(n=>n.type==='password'),false);
 });

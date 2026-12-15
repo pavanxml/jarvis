@@ -76,7 +76,63 @@ public final class MobileChecks {
         matches("Open phone settings","settings",0);
         matches("Show volume settings","sound",0);
         matches("Open brightness settings","display",0);
-        matches("weather in Chennai","search",0);
+        matches("weather in Chennai","weather",0);
+        matches("Weather in Chennai tomorrow","weather",1);
+        for(String s:new String[]{"next reel","move that reel","skip this reel","change the reel","next real","swipe up","scroll down","next short","next video","please go to the next reel","could you change the reel please"}){
+            matches("Hey Jarvis, "+s,"reelNext",0);
+            check(s.equals(SpokenName.wakeCommand("hey jarvis "+s)),s);
+            check(s.equals(SpokenName.extended("hey jarvis [unk]","hey jarvis "+s)),s);
+        }
+        for(String s:new String[]{"previous reel","previous short","swipe down","scroll up","go back to the previous reel"})matches(s,"reelPrevious",0);
+        for(String s:new String[]{"next song","change the song","skip this track","next episode","play the next song","skip it"})matches(s,"next",0);
+        matches("play the previous track","previous",0);
+        matches("pause the podcast","pause",0);
+        matches("resume the music","play",0);
+        matches("play jazz radio","music",0);
+        matches("play a science podcast","music",0);
+        matches("what is gravity","knowledge",0);
+        matches("why is the sky blue","gemini",0);
+        matches("ask gemini how to learn french","gemini",0);
+        matches("traffic to Mumbai","traffic",0);
+        matches("show the latest news","search",0);
+        matches("turn on the lights","home",1);
+        matches("switch the fan off","home",0);
+        matches("turn the air conditioner on","home",1);
+        matches("turn off my television","home",0);
+        matches("show my cameras","homeDashboard",0);
+        matches("show my amazon orders","orders",0);
+        matches("create a meeting tomorrow at 3 PM","event",2340);
+        matches("schedule meeting called team sync tomorrow at five thirty pm","event",2490);
+        matches("create an event","event",-1);
+        matches("start my study routine","focus",0);
+        matches("good night","bedtime",0);
+        matches("how do I make chai","reply",0);
+        matches("recipe for upma","search",0);
+        matches("tell me a bedtime story","story",0);
+        matches("tell me a joke","joke",0);
+        matches("roll the dice","dice",0);
+        matches("give me a fact","fact",0);
+        matches("flip a coin","coin",0);
+        check("200".equals(DeviceRequest.parse("Calculate twenty five times eight").label),"spoken math");
+        check("480 milliliters, using a 240 milliliter cup.".equals(DeviceRequest.parse("convert two cups to milliliters").label),"kitchen conversion");
+        check(DeviceRequest.parse("five divided by zero").label.contains("zero"),"division");
+        for(String s:new String[]{"turn off the alarm system","buy a book","purchase a phone","unlock the door","don't skip this reel","change the song and call mom","don't change this song","hey john next reel","swipe up twice","show my password","what is my password","change the channel","answer the call","tell me my phone number"}){
+            check(DeviceRequest.parse(s)==null,s);
+            check(SpokenName.wakeCommand(s)==null,s);
+        }
+        check(SpokenName.extended("hey jarvis do not change the song","hey jarvis change the song")==null,"gate negation");
+        check(SpokenName.extended("hey jarvis next reel","hey jarvis don't skip this reel")==null,"full negation");
+        for(String app:new String[]{"com.instagram.android","com.google.android.youtube","com.facebook.katana"})check(DeviceRequest.reelApp(app),app);
+        for(String app:new String[]{null,"","com.android.settings","com.instagram.android.fake","com.android.chrome"})check(!DeviceRequest.reelApp(app),app);
+        AssistantSkills.Conversation c=new AssistantSkills.Conversation();
+        String question=c.local(DeviceRequest.parse("quiz me"),100);
+        String[] tokens=question.split(" ");
+        int solution=Integer.parseInt(tokens[2])+Integer.parseInt(tokens[4].replace("?",""));
+        check(c.local(DeviceRequest.parse("my answer is "+solution),110).startsWith("Correct"),"quiz");
+        check(c.local(DeviceRequest.parse("my answer is "+solution),120).contains("start"),"no replay");
+        c.remember("A test",0);
+        check(c.local(DeviceRequest.parse("repeat that"),1).equals("A test"),"repeat");
+        check(!c.local(DeviceRequest.parse("repeat that"),90001).equals("A test"),"expiry");
         for(String q:new String[]{"set volume to 120%","add apples from my shopping list","don't set a timer for 7 seconds","call Alex"})
             check(DeviceRequest.parse(q)==null,q);
         System.out.println(count+" mobile command and safety checks passed.");

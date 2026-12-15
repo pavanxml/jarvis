@@ -2,7 +2,14 @@
 $ErrorActionPreference='Stop'
 $public=Join-Path $PSScriptRoot 'public'
 $output=(New-Item -ItemType Directory -Force -Path "$PSScriptRoot\..\outputs").FullName
-$apk=Get-Item -LiteralPath "$PSScriptRoot\releases\JARVIS-1.3.apk"
+$apk=Get-Item -LiteralPath "$PSScriptRoot\releases\JARVIS-1.4.1.apk"
+$archive=[IO.Compression.ZipFile]::OpenRead($apk.FullName)
+try{
+    if($archive.Entries.FullName -match '^assets/personal/|\.key$'){throw 'Never publish a private APK.'}
+}finally{$archive.Dispose()}
+if((Get-FileHash -LiteralPath $apk.FullName).Hash -ne '351D28FD3C2158606996049A129044C8090DB29C1177196DF3E4340A5CD49C81'){
+    throw 'The signed public release checksum changed. Review before publishing.'
+}
 $sdk=if($env:ANDROID_HOME){$env:ANDROID_HOME}else{"$env:LOCALAPPDATA\Android\Sdk"}
 $bt="$sdk\build-tools\36.0.0"
 $signer=& java -jar "$bt\lib\apksigner.jar" verify --print-certs $apk.FullName
@@ -10,8 +17,8 @@ if($LASTEXITCODE -ne 0 -or !($signer -match 'certificate SHA-256 digest: dfb91bb
     throw 'Unexpected JARVIS signature'
 }
 $package=& "$bt\aapt2.exe" dump badging $apk.FullName
-if($LASTEXITCODE -ne 0 -or !($package -match "^package: name='com\.pavanxml\.jarvisvoice'.*versionName='1\.3'")){
-    throw 'Expected JARVIS 1.3'
+if($LASTEXITCODE -ne 0 -or !($package -match "^package: name='com\.pavanxml\.jarvisvoice'.*versionName='1\.4\.1'")){
+    throw 'Expected JARVIS 1.4.1'
 }
 $files=@{}
 foreach($f in Get-ChildItem -LiteralPath $public -File){
@@ -20,8 +27,8 @@ foreach($f in Get-ChildItem -LiteralPath $public -File){
     }
     $files[$f.Name]=$f.FullName
 }
-$files['JARVIS-1.3.apk']=$apk.FullName
-$zipPath="$output\JARVIS-web.zip"
+$files['JARVIS-1.4.1.apk']=$apk.FullName
+$zipPath="$output\JARVIS-web-1.4.1.zip"
 $stream=[IO.File]::Create($zipPath)
 try{
     $zip=[IO.Compression.ZipArchive]::new($stream,[IO.Compression.ZipArchiveMode]::Create)
