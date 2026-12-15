@@ -1,6 +1,10 @@
-# JARVIS 1.4.1 for Android
+# JARVIS 1.4.2 for Android
 
-Open the signed APK on your phone to install the update. The web app has a separate feature set.
+Download the full APK from [JARVIS](https://jarvis-pavanxml.netlify.app/) and open it from Downloads on Android 8 or newer. The full build updates earlier releases signed with the same certificate. Keep any existing app data in place.
+
+If Android says “App not installed”, check free storage and download a fresh copy. [JARVIS Lite](https://jarvis-pavanxml.netlify.app/JARVIS-Lite-1.4.2.apk) is a smaller, separate app. Tap **Speak now** to use the phone’s speech recognition service while Lite is open. Lite has its own settings and notes. Hands-free wake, background listening, phone commands, reel controls and the voice keyboard need the full build. If the device blocks an installation, keep its protections enabled and check the specific installer message.
+
+The instructions below refer to the full app.
 
 **Personal build** — Gemini starts automatically. Say “Hey Jarvis, ask Gemini why the sky is blue.” General questions are sent to Google as text, even in background mode. Switch Gemini off in Settings to stop new requests. This choice survives restarting the app. The personal APK contains a recoverable key even when Gemini is off. Keep it private and revoke the key in Google AI Studio if you lose the file.
 

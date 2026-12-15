@@ -1,5 +1,5 @@
 const test=require('node:test'), assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
-function rig({native=false,enabled=false,blocked=false,userAgent='',standalone=false}={}){
+function rig({native=false,lite=false,enabled=false,blocked=false,userAgent='',standalone=false}={}){
   let order=0;const tabs=[];
   const timers=new Map(), actions=[], fields={}, dynamic=[], storage=new Map(), events={}, recognizers=[];
   if(enabled)storage.set('jarvis.wake','true');
@@ -31,7 +31,7 @@ function rig({native=false,enabled=false,blocked=false,userAgent='',standalone=f
       }},
     setInterval:()=>1,clearInterval:()=>{},setTimeout:(f,delay=0)=>{timers.set(++order,{f,delay});return order},clearTimeout:id=>timers.delete(id)};
   if(native)env.window.JarvisAndroid={
-    waitForHey:id=>actions.push(['wake',id]),listen:id=>actions.push(['command',id]),cancelListen(){},stopWaiting(){},
+    isLite:()=>lite,waitForHey:id=>actions.push(['wake',id]),listen:id=>actions.push(['command',id]),cancelListen(){},stopWaiting(){},
     launchers:()=>JSON.stringify([{name:'Camera',id:'camera-id'},{name:'WhatsApp',id:'whatsapp-id'}]),
     launch:id=>actions.push(id),visit:url=>actions.push(url),silence(){}
   };
@@ -50,7 +50,8 @@ test('Android Install offers the signed release before the web prompt',async()=>
  r.fields.install.onclick();
  assert.equal(r.fields.panel.children[0].children[0].textContent,'Android app');
  const apk=r.named('Download Android APK');
- assert.equal(apk.href,'./JARVIS-1.4.1.apk');assert.equal(apk.download,'JARVIS-1.4.1.apk');
+ assert.equal(apk.href,'./JARVIS-1.4.2.apk');assert.equal(apk.download,'JARVIS-1.4.2.apk');
+ const lite=r.named('Download JARVIS Lite');assert.equal(lite.href,'./JARVIS-Lite-1.4.2.apk');assert.equal(lite.download,'JARVIS-Lite-1.4.2.apk');
  assert.equal(prompts,0);
  await r.named('Install web app').onclick();assert.equal(prompts,1);
  r.events.appinstalled();assert.ok(r.fields.install.hidden);assert.equal(r.fields.modal.open,false);
@@ -332,4 +333,14 @@ test('personal Android build uses Gemini on launch and never asks to type a key'
  assert.equal(active,true);
  assert.ok(r.named('Gemini · On'));
  assert.equal(r.dynamic.some(n=>n.type==='password'),false);
+});
+
+test('Lite opens apps by tap-to-speak and never arms the wake service',()=>{
+ const r=rig({native:true,lite:true,enabled:true});r.tick();
+ assert.equal(r.fields.wakeToggle.children.at(-1),'Speak now');
+ r.fields.wakeToggle.onclick();const [mode,id]=r.actions.at(-1);assert.equal(mode,'command');
+ r.win.jarvisVoice(id,'','open camera');r.tick();assert.ok(r.actions.includes('camera-id'));
+ r.fields.settings.onclick();
+ for(const label of ['Enable Hey Jarvis','Voice keyboard','Background listening'])assert.equal(r.named(label),undefined);
+ r.fields.close.onclick();r.tick();assert.ok(!r.actions.some(a=>a[0]==='wake'));
 });

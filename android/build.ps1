@@ -1,3 +1,4 @@
+param([switch]$Lite)
 $ErrorActionPreference='Stop'
 Set-Location -LiteralPath $PSScriptRoot
 $javaHome=Split-Path -Parent (Split-Path -Parent (Get-Command java.exe).Source)
@@ -5,7 +6,10 @@ $sdk=if($env:ANDROID_HOME){$env:ANDROID_HOME}else{"$env:LOCALAPPDATA\Android\Sdk
 $bt="$sdk\build-tools\36.0.0"
 $api="$sdk\platforms\android-36\android.jar"
 $deps="$PSScriptRoot\deps"
-$out="$PSScriptRoot\build\v1.4.1"
+$name=if($Lite){'JARVIS-Lite'}else{'JARVIS'}
+$manifest=if($Lite){'lite\AndroidManifest.xml'}else{'AndroidManifest.xml'}
+$out="$PSScriptRoot\build\v1.4.2"
+if($Lite){$out+='-lite'}
 $web=(Resolve-Path ..\public).Path
 if(Test-Path -LiteralPath "$web\personal"){throw "Private assets must never be present in public"}
 $output=(New-Item -ItemType Directory -Force -Path ..\..\outputs).FullName
@@ -17,7 +21,7 @@ if((Get-FileHash "$deps\model.zip").Hash -ne '30F26242C4EB449F948E42CB302DD7A686
 Copy-Item -LiteralPath "$web\icon-192.png" -Destination "$PSScriptRoot\res\drawable\launcher.png"
 & "$bt\aapt2.exe" compile --dir res -o "$out\res.zip"
 Assert-JarvisToolSuccess 'compile resources'
-& "$bt\aapt2.exe" link -o "$out\raw.apk" -I $api --manifest AndroidManifest.xml -A $web "$out\res.zip"
+& "$bt\aapt2.exe" link -o "$out\raw.apk" -I $api --manifest $manifest -A $web "$out\res.zip"
 Assert-JarvisToolSuccess 'link resources'
 $sources=(Get-ChildItem -File -Filter '*.java').FullName
 & "$javaHome\bin\javac.exe" -encoding UTF-8 -source 8 -target 8 -Xlint:-options -classpath "$api;$deps\vosk\classes.jar;$deps\jna\classes.jar" -d "$out\classes" $sources
@@ -30,11 +34,13 @@ $zip=[IO.Compression.ZipFile]::Open("$out\raw.apk",[IO.Compression.ZipArchiveMod
 try{
     if($zip.GetEntry('assets/personal/gemini.key')){throw 'Private credentials in public build'}
     [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,"$out\dex\classes.dex",'classes.dex')
-    [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,"$deps\model.zip",'assets/model.zip',[IO.Compression.CompressionLevel]::NoCompression)
-    foreach ($abi in @('arm64-v8a','armeabi-v7a','x86_64','x86')){
-        foreach($library in @('jna','vosk')){
-            $lib=Get-ChildItem -LiteralPath "$deps\$library\jni\$abi" -File -Filter '*.so'
-            [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,$lib.FullName,"lib/$abi/$($lib.Name)")
+    if(!$Lite){
+        [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,"$deps\model.zip",'assets/model.zip',[IO.Compression.CompressionLevel]::NoCompression)
+        foreach ($abi in @('arm64-v8a','armeabi-v7a','x86_64','x86')){
+            foreach($library in @('jna','vosk')){
+                $lib=Get-ChildItem -LiteralPath "$deps\$library\jni\$abi" -File -Filter '*.so'
+                [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,$lib.FullName,"lib/$abi/$($lib.Name)")
+            }
         }
     }
 }finally{$zip.Dispose()}
@@ -54,9 +60,11 @@ try{
         & "$javaHome\bin\keytool.exe" -genkeypair -keystore $key -storepass:env JARVIS_STORE_PASS -alias jarvis -keyalg RSA -keysize 3072 -validity 10000 -dname 'CN=JARVIS Personal'
         Assert-JarvisToolSuccess 'signing key generation'
     }
-    & "$javaHome\bin\java.exe" -jar "$bt\lib\apksigner.jar" sign --ks $key --ks-pass env:JARVIS_STORE_PASS --v4-signing-enabled false --out "$output\JARVIS-1.4.1.apk" "$out\aligned.apk"
+    & "$javaHome\bin\java.exe" -jar "$bt\lib\apksigner.jar" sign --ks $key --ks-pass env:JARVIS_STORE_PASS --v4-signing-enabled false --out "$output\$name-1.4.2.apk" "$out\aligned.apk"
     Assert-JarvisToolSuccess 'sign'
 }finally{$env:JARVIS_STORE_PASS=$null}
-& "$javaHome\bin\java.exe" -jar "$bt\lib\apksigner.jar" verify --verbose "$output\JARVIS-1.4.1.apk"
+& "$javaHome\bin\java.exe" -jar "$bt\lib\apksigner.jar" verify --verbose --min-sdk-version 26 --max-sdk-version 36 "$output\$name-1.4.2.apk"
 Assert-JarvisToolSuccess 'signature check'
-Get-Item -LiteralPath "$output\JARVIS-1.4.1.apk" | Select-Object Name,Length
+& "$bt\zipalign.exe" -c -P 16 4 "$output\$name-1.4.2.apk"
+Assert-JarvisToolSuccess 'signed alignment'
+Get-Item -LiteralPath "$output\$name-1.4.2.apk" | Select-Object Name,Length

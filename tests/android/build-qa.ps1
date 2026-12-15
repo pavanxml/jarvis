@@ -6,7 +6,7 @@ $bt="$sdk\build-tools\36.0.0"
 $api="$sdk\platforms\android-36\android.jar"
 $out=(New-Item -ItemType Directory -Force checks\test-apk).FullName
 if(!(Test-Path checks\audio\David-1.wav)){throw 'Run tests/media-voices.ps1 first.'}
-$cp="android\build\v1.4.1\app.jar;android\deps\vosk\classes.jar;android\deps\jna\classes.jar"
+$cp="android\build\v1.4.2\app.jar;android\deps\vosk\classes.jar;android\deps\jna\classes.jar"
 function Assert-TestTool([string]$label){if($LASTEXITCODE -ne 0){throw "$label failed"}}
 New-Item -ItemType Directory -Force "$out\classes","$out\dex" |Out-Null
 & "$bt\aapt2.exe" link -o "$out\raw.apk" -I $api --manifest tests\android\AndroidManifest.xml -A checks\audio
@@ -15,7 +15,7 @@ Assert-TestTool 'resources'
 Assert-TestTool 'javac'
 & jar cf "$out\qa.jar" -C "$out\classes" .
 Assert-TestTool 'jar'
-& java -Xmx128m -cp "$bt\lib\d8.jar" com.android.tools.r8.D8 --lib $api --classpath android\build\v1.4.1\app.jar --classpath android\deps\vosk\classes.jar --min-api 26 --output "$out\dex" "$out\qa.jar"
+& java -Xmx128m -cp "$bt\lib\d8.jar" com.android.tools.r8.D8 --lib $api --classpath android\build\v1.4.2\app.jar --classpath android\deps\vosk\classes.jar --min-api 26 --output "$out\dex" "$out\qa.jar"
 Assert-TestTool 'dex'
 $zip=[IO.Compression.ZipFile]::Open("$out\raw.apk",[IO.Compression.ZipArchiveMode]::Update)
 try{[void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,"$out\dex\classes.dex",'classes.dex')}finally{$zip.Dispose()}

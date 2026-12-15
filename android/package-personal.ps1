@@ -1,13 +1,15 @@
 # Local sideload only. Never publish or commit this output. Every holder can recover the key.
 # Build the normal unsigned package with build.ps1 first.
 [CmdletBinding()]
-param([Parameter(Mandatory)][SecureString]$Credential)
+param([Parameter(Mandatory)][SecureString]$Credential,[switch]$Lite)
 $ErrorActionPreference='Stop'
 $env:JAVA_HOME=Split-Path -Parent (Split-Path -Parent (Get-Command java.exe).Source)
 $sdk=if($env:ANDROID_HOME){$env:ANDROID_HOME}else{"$env:LOCALAPPDATA\Android\Sdk"}
 $bt="$sdk\build-tools\36.0.0"
-$base="$PSScriptRoot\build\v1.4.1\raw.apk"
-if(!(Test-Path -LiteralPath $base)){throw "Build version 1.4.1 first."}
+$folder=if($Lite){'v1.4.2-lite'}else{'v1.4.2'}
+$name=if($Lite){'JARVIS-Lite'}else{'JARVIS'}
+$base="$PSScriptRoot\build\$folder\raw.apk"
+if(!(Test-Path -LiteralPath $base)){throw "Build version 1.4.2 first."}
 $private=Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'JarvisVoice\Private'
 $directory=New-Item -ItemType Directory -Path $private -Force
 if($directory.Attributes -band [IO.FileAttributes]::ReparsePoint){throw "Unexpected output path"}
@@ -17,8 +19,15 @@ $acl=[Security.AccessControl.DirectorySecurity]::new()
 $acl.SetOwner($owner)
 $acl.SetAccessRuleProtection($true,$false)
 $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($owner,'FullControl','ContainerInherit,ObjectInherit','None','Allow'))
-Set-Acl -LiteralPath $private -AclObject $acl
-$target="$private\JARVIS-1.4.1-Personal.apk"
+[IO.FileSystemAclExtensions]::SetAccessControl($directory,$acl)
+$actual=Get-Acl -LiteralPath $private
+$rules=$actual.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])
+if(!$actual.AreAccessRulesProtected -or $actual.GetOwner([Security.Principal.SecurityIdentifier]) -ne $owner -or
+    $rules.Count -ne 1 -or $rules[0].IdentityReference -ne $owner -or $rules[0].AccessControlType -ne "Allow" -or
+    $rules[0].FileSystemRights -ne "FullControl" -or $rules[0].InheritanceFlags -ne "ContainerInherit,ObjectInherit"){
+    throw "Could not restrict access to the private output folder."
+}
+$target="$private\$name-1.4.2-Personal.apk"
 if(Test-Path -LiteralPath $target){throw 'Move your existing personal APK out of the build directory first.'}
 $id=[guid]::NewGuid().ToString('N')
 $raw="$private\$id.raw"

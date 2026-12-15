@@ -2,6 +2,7 @@
 'use strict';
 const $=id=>document.getElementById(id), J=window.Jarvis;
 const bridge=window.JarvisAndroid, modal=$('modal'),panel=$('panel');
+const lite=bridge?.isLite?.()===true;
 const store={
   get(k,d){try{return JSON.parse(localStorage.getItem('jarvis.'+k))??d}catch{return d}},
   put(k,v){try{localStorage.setItem('jarvis.'+k,JSON.stringify(v));return true}catch{return false}}
@@ -80,20 +81,20 @@ function show(title='How can I help?',detail='',actions=[]){
   $('detail').textContent=detail;$('detail').hidden=!detail;
   $('actions').replaceChildren(...actions);$('actions').hidden=!actions.length;
 }
-function defaultState(){status(hands?'Starting':'Mic off',hands?'busy':'off');show('How can I help?',hands?'':'Open apps, set timers and take notes by voice.');controls()}
+function defaultState(){status(hands?'Starting':'Mic off',hands?'busy':'off');show('How can I help?',hands?'':lite?'Tap the microphone to speak a command.':'Open apps, set timers and take notes by voice.');controls()}
 function controls(){
   $('sound').replaceChildren(icon(sound?'sound':'mute'));
   $('sound').title=sound?'Mute spoken replies':'Enable spoken replies';
   $('sound').setAttribute('aria-label',$('sound').title);
   const toggle=$('wakeToggle');
-  toggle.setAttribute('aria-pressed',hands);
+  toggle.setAttribute('aria-pressed',lite?voice.listening:hands);
   const option=$('across');
   option.hidden=!!bridge||!hands||parked;
   option.setAttribute('aria-pressed',across);
   option.textContent=across?'Across tabs · On':'Listen across tabs';
   const active=voice.listening||voice.speaking||wake.active||hands;
-  const label=hands||voice.listening?'Stop listening':voice.speaking?'Stop speaking':'Enable Hey Jarvis';
-  toggle.replaceChildren(icon(active?'stop':'wave',21),label);
+  const label=hands||voice.listening?'Stop listening':voice.speaking?'Stop speaking':lite?'Speak now':'Enable Hey Jarvis';
+  toggle.replaceChildren(icon(active?'stop':lite?'mic':'wave',21),label);
   $('orb').title=active?'Stop':'Speak once';
   $('orb').setAttribute('aria-label',$('orb').title);
   toggle.hidden=!!$('actions').children.length&&document.body.dataset.mode==='warn';
@@ -221,6 +222,7 @@ function acrossPanel(){
     button('Enable across tabs',()=>{across=true;enableWake()},'primary','wave'));
 }
 function enableWake(){
+  if(lite)return;
   unlockAudio();closePanel();pause();hands=true;store.put('wake',true);
   if(!bridge)store.put('acrossTabs',across);
   claimListener();defaultState();clearTimeout(repeatTimer);
@@ -274,6 +276,7 @@ function dashboard(){
   panel.append(card);
   const items=data.count||0;
   for(const [name,value] of [['Shopping list',items+(items===1?' item':' items')],['Background listening',bridge.backgroundEnabled()?'On':'Off'],['Home Assistant',data.connected?'Configured':'Off'],['Gemini',bridge.geminiEnabled()?geminiLabel():'Off']]){
+    if(lite&&name==='Background listening')continue;
     const row=element('div',name,'between');row.append(element('span',value));panel.append(row);
   }
   panel.append(button('Command guide',guide),button('Settings',settings));
@@ -281,15 +284,15 @@ function dashboard(){
 function skillGuide(){
   const groups=[
     ['Daily essentials','Show my dashboard','Good morning','What time is it?','What is my battery level?','Set a timer for five minutes','Remind me to stretch in ten minutes','Create a meeting tomorrow at 3 PM','Remember that my book is upstairs','Read my last note'],
-    ['Music & short videos','Change the song','Play the previous track','Pause music','Resume music','Play jazz radio','Play a science podcast','Next reel','Move that reel','Previous reel'],
+    [lite?'Music':'Music & short videos','Change the song','Play the previous track','Pause music','Resume music','Play jazz radio','Play a science podcast',...(lite?[]:['Next reel','Move that reel','Previous reel'])],
     ['Questions & learning','What is gravity?','Ask Gemini why the sky is blue','Calculate twenty five times eight','Convert two cups to milliliters','How do I make chai?','Repeat that'],
     ['Around town','Weather in Chennai tomorrow','Show the latest news','Traffic to Mumbai','Directions to Mumbai'],
     ['Family & games','Quiz me','My answer is eight','Next question','Tell me a joke','Tell me a bedtime story','Flip a coin','Roll the dice'],
     ['Home & routines','Start my study routine','Good night','Turn on the light','Turn off the fan','Switch on the TV','Turn off the AC','Show my cameras'],
-    ['Contacts & shopping','Call Alex','Find contact Alex','Answer call','Text Alex saying See you soon','WhatsApp to Alex saying See you soon','Add milk to my shopping list','Read my shopping list','Show my Amazon orders'],
+    [lite?'Shopping':'Contacts & shopping',...(lite?[]:['Call Alex','Find contact Alex','Answer call','Text Alex saying See you soon','WhatsApp to Alex saying See you soon']),'Add milk to my shopping list','Read my shopping list','Show my Amazon orders'],
     ['Phone & apps','Open YouTube','Open Spotify','Open contacts','Open my calendar','Open phone settings','Volume up','Stop listening']
   ];
-  panel.append(element('small','Start each request with “Hey Jarvis”. For longer questions, wait for the tone. Some requests open another app for review.'));
+  panel.append(element('small',lite?'Tap the microphone to speak. Some requests open another app for review.':'Start each request with “Hey Jarvis”. For longer questions, wait for the tone. Some requests open another app for review.'));
   for(const [title,...phrases] of groups){
     const section=element('details','','guide-group');
     section.append(element('summary',title));
@@ -326,22 +329,23 @@ function settings(){
     if(bridge.configureGemini)panel.append(
       button('Gemini · '+geminiLabel(),()=>bridge.configureGemini()),
       button('Online answers · '+(bridge.onlineAnswers()?'On':'Off'),lookupsPanel),
-      button('Reel controls · '+(bridge.reelControlsEnabled()?'On':'Off'),reelPanel),
+      ...(lite?[]:[button('Reel controls · '+(bridge.reelControlsEnabled()?'On':'Off'),reelPanel)]),
       button('Home Assistant',()=>bridge.configureHome()));
-    if(bridge.answering)panel.append(button('Voice answering · '+(bridge.answering()?'On':'Off'),answeringPanel,'pill','mic'));
+    if(!lite&&bridge.answering)panel.append(button('Voice answering · '+(bridge.answering()?'On':'Off'),answeringPanel,'pill','mic'));
 
-    panel.append(button('Voice keyboard',keyboardPanel,'pill','mic'));
+    if(!lite)panel.append(button('Voice keyboard',keyboardPanel,'pill','mic'));
 
-    if(!bridge.backgroundEnabled?.())panel.append(button('Background listening',backgroundPanel));
-    else panel.append(button('Stop background listening',()=>{bridge.endBackground();closePanel()}));
+    if(!lite&&!bridge.backgroundEnabled?.())panel.append(button('Background listening',backgroundPanel));
+    else if(!lite)panel.append(button('Stop background listening',()=>{bridge.endBackground();closePanel()}));
   }else panel.append(button('Get JARVIS for Android',installation,'pill','install'));
-  panel.append(field('Voice language',select),soundRow,button(hands?'Turn off Hey Jarvis':'Enable Hey Jarvis',toggleHands,'pill','wave'),
+  panel.append(field('Voice language',select),soundRow,...(lite?[]:[button(hands?'Turn off Hey Jarvis':'Enable Hey Jarvis',toggleHands,'pill','wave')]),
     button('Manage app shortcuts',()=>appsPanel(true),'pill','grid'),button('Command guide',guide,'pill','help'),
     element('br'),element('br'),aiInfo,element('small','Voice input may be processed by your speech provider.'));
   if(bridge?.personalGemini?.())aiInfo.textContent='Personal APK · Keep this file private. When Gemini is on, general questions are sent to Google as text.';
   else aiReady().then(ok=>aiInfo.textContent=ok?'On-device AI is ready for general questions.':'Voice commands available.');
 }
 function panelListening(){
+  if(lite)return;
   const hint=element('p',hands?'Starting voice input…':'Enable “Hey Jarvis” to open apps by voice.');
   panel.append(hint);
   if(hands){voicePanel=hint;schedule(100)}
@@ -559,10 +563,16 @@ function installation(){
   const android=/Android/i.test(navigator.userAgent);
   const apk=element('section','','install-choice');
   const download=element('a','Download Android APK',android?'primary':'pill');
-  download.href='./JARVIS-1.4.1.apk';download.download='JARVIS-1.4.1.apk';download.prepend(icon('install',18));
-  apk.append(element('h3','Android app'),element('small','Version 1.4.1 · Android 8+ · 55.5 MB'),
+  download.href='./JARVIS-1.4.2.apk';download.download='JARVIS-1.4.2.apk';download.prepend(icon('install',18));
+  apk.append(element('h3','Android app'),element('small','Version 1.4.2 · Android 8+ · 55.5 MB'),
     element('p','Control music and reels by voice. Enable background listening in Settings. Gemini is optional and uses your own key.'),
     download);
+  const compact=element('section','','install-choice');
+  const smallDownload=element('a','Download JARVIS Lite','pill');
+  smallDownload.href='./JARVIS-Lite-1.4.2.apk';smallDownload.download='JARVIS-Lite-1.4.2.apk';
+  smallDownload.prepend(icon('install',18));
+  compact.append(element('h3','JARVIS Lite'),element('small','Version 1.4.2 · Android 8+ · Installs separately'),
+    element('p','Short on space or seeing “App not installed”? Try Lite. Tap to speak while open. Hands-free wake, calls, reel controls and the voice keyboard require the full app.'),smallDownload);
   const web=element('section','','install-choice');
   web.append(element('h3','Web app'));
   if(webInstalled)web.append(element('p','You’re using the installed web app.'));
@@ -579,7 +589,7 @@ function installation(){
     },android?'pill':'primary','globe');
     web.append(webButton,help);
   }
-  if(android||webInstalled)panel.append(apk,web);else panel.append(web,apk);
+  if(android||webInstalled)panel.append(apk,compact,web);else panel.append(web,apk,compact);
 }
 if(!bridge){
   const standalone=matchMedia('(display-mode: standalone)');
@@ -607,7 +617,7 @@ if(!bridge){
     const options=[];
     if(message.includes('Connect Gemini')&&bridge.configureGemini)options.push(button('Gemini settings',settings));
     if(message.includes('online answers')&&bridge.onlineAnswers)options.push(button('Online answers',lookupsPanel));
-    if(message.includes('reel controls')&&bridge.reelControlsEnabled)options.push(button('Set up reels',reelPanel));
+    if(!lite&&message.includes('reel controls')&&bridge.reelControlsEnabled)options.push(button('Set up reels',reelPanel));
     respond(message,'',options);
   }};
   window.jarvisAnswerChanged=enabled=>{
@@ -624,7 +634,7 @@ $('timer').onclick=()=>run('cancel timer');
 document.addEventListener('pointerdown',unlockAudio,{once:true});
 $('orb').onclick=begin;
 $('sound').onclick=toggleSound;
-$('wakeToggle').onclick=()=>{if(voice.listening||voice.speaking||hands)begin();else toggleHands()};
+$('wakeToggle').onclick=()=>{if(lite||voice.listening||voice.speaking||hands)begin();else toggleHands()};
 $('across').onclick=()=>{
   if(!across){acrossPanel();return}
   across=false;store.put('acrossTabs',false);controls();
@@ -664,7 +674,7 @@ window.addEventListener('storage',event=>{
 window.addEventListener('pageshow',event=>{if(event.persisted){claimListener();if(!modal.open)reset()}schedule(100)});
 window.addEventListener('pagehide',()=>{seen=false;parked=true;sleep();pause()});
 if(bridge)window.jarvisPause=()=>{appPaused=true;sleep();pause()};
-hands=store.get('wake',false)===true;
+hands=!lite&&store.get('wake',false)===true;
 claimListener();
 defaultState();schedule(100);
 try{const end=Number(sessionStorage.getItem('jarvisTimer'));if(end>Date.now())startTimer(end)}catch{}

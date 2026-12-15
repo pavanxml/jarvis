@@ -102,5 +102,5 @@ test('Google can crawl the canonical homepage and the APK is served separately',
  assert.ok(code('robots.txt').includes('Sitemap: '+root+'sitemap.xml'));
  assert.ok(code('sitemap.xml').includes('<loc>'+root+'</loc>'));
  assert.ok(code('index.html').includes('name="google-site-verification"'));
- assert.match(code('_headers'),/\/JARVIS-1\.4\.1\.apk\s+Content-Type: application\/vnd.android.package-archive/);
+ assert.match(code('_headers'),/\/JARVIS-1\.4\.2\.apk\s+Content-Type: application\/vnd.android.package-archive/);
 });

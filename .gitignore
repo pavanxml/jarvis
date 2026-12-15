@@ -13,6 +13,8 @@ __pycache__/
 *.apk
 !/releases/JARVIS-1.3.apk
 !/releases/JARVIS-1.4.1.apk
+!/releases/JARVIS-1.4.2.apk
+!/releases/JARVIS-Lite-1.4.2.apk
 *.idsig
 
 # Local settings and signing material
