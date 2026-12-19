@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "JARVIS • Voice controls",
+  "description": "Ask JARVIS for spoken answers, read a page, find controls and dictate into a tab you select. Messages stay unsent.",
+  "version": "1.0.3",
+  "minimum_chrome_version": "116",
+  "permissions": ["activeTab", "scripting", "storage"],
+  "icons": {"128": "icon-192.png"},
+  "action": {"default_title": "Open JARVIS or connect this tab", "default_icon": "icon-192.png"},
+  "background": {"service_worker": "worker.js"},
+  "content_scripts": [{
+    "matches": ["https://jarvis-pavanxml.netlify.app/*"],
+    "js": ["connect.js"]
+  }]
+}

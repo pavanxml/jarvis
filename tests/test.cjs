@@ -11,7 +11,10 @@ for (const [q,want] of Object.entries({
   'Hello, open Google':'Google','open WhatsApp':'WhatsApp','whats app':'WhatsApp','You Tube':'YouTube',
   'Launch Spotify please':'Spotify','open calculator':'Calculator','2 + 3 times 4':'14','what is 13 times 21':'273',
   'calculate (7 + 5) / 2':'6','20 percent of 50':'10','123 divided by 0':'That has no finite answer.',
-  'stop listening':'stop','show commands':'help','what is the time in Mumbai?':'question',
+  'stop listening':'stop','show commands':'help','what is the time in Mumbai?':now.toLocaleTimeString('en-US',{timeZone:'Asia/Kolkata',hour:'numeric',minute:'2-digit'})+' in Mumbai',
+  'convert ten kilometers to meters':'10000 meters','convert 32 fahrenheit to celsius':'0 celsius',
+  'convert 3 hours to minutes':'180 minutes','convert 5 meters to grams':'question',
+  'what is twenty five times eight':'200','what is ninety-nine minus seven':'92',
   'open unicorn':'unknown','open all apps':'apps','hey jarvis settings':'settings','hello':'Hello! How can I help?',
   'what is the date?':'Monday, December 14, 2026'
 })){

@@ -1,5 +1,5 @@
 const test=require('node:test'), assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
-function rig({native=false,lite=false,handsFree=false,enabled=false,blocked=false,userAgent='',standalone=false}={}){
+function rig({native=false,lite=false,handsFree=false,enabled=false,blocked=false,userAgent='',standalone=false,companion,clipboard}={}){
   let order=0;const tabs=[];
   const timers=new Map(), actions=[], fields={}, dynamic=[], storage=new Map(), events={}, recognizers=[];
   if(enabled)storage.set('jarvis.wake','true');
@@ -30,7 +30,13 @@ function rig({native=false,lite=false,handsFree=false,enabled=false,blocked=fals
         say(s){this.onresult({resultIndex:0,results:[[{transcript:s}]]})}
       }},
     setInterval:()=>1,clearInterval:()=>{},setTimeout:(f,delay=0)=>{timers.set(++order,{f,delay});return order},clearTimeout:id=>timers.delete(id)};
+  if(companion){
+    env.location.protocol='chrome-extension:';
+    env.window.chrome={runtime:{id:'test',sendMessage:companion}};
+  }
+  if(clipboard)env.navigator.clipboard=clipboard;
   if(native)env.window.JarvisAndroid={
+    copy:text=>actions.push(['copy',text]),
     isLite:()=>lite,supportsWake:()=>handsFree,waitForHey:id=>actions.push(['wake',id]),listen:id=>actions.push(['command',id]),cancelListen(){},stopWaiting(){},
     launchers:()=>JSON.stringify([{name:'Camera',id:'camera-id'},{name:'WhatsApp',id:'whatsapp-id'}]),
     launch:id=>actions.push(id),visit:url=>actions.push(url),silence(){}
@@ -44,6 +50,176 @@ function rig({native=false,lite=false,handsFree=false,enabled=false,blocked=fals
   const named=name=>dynamic.filter(n=>n.textContent===name).at(-1);
   return {actions,tabs,fields,tick,visibility,speak,events,named,dynamic,recognizers,storage,win:env.window};
 }
+test('Web leaves dictation local and copies only after review',async()=>{
+  let copied;
+  const r=rig({clipboard:{writeText:async text=>{copied=text}}});
+  r.speak('Hey Jarvis, type Could you explain C++ & SQL?');
+  r.tick(2200);
+  assert.equal(copied,undefined);
+  assert.equal(r.fields.heading.textContent,'Dictated text');
+  await r.named('Copy text').onclick();
+  assert.equal(copied,'Could you explain C++ & SQL?');
+  assert.deepEqual(r.actions,[]);
+  assert(!Array.from(r.storage.values()).join('').includes('SQL'));
+});
+test('Blocked clipboard keeps an editable draft',async()=>{
+  const r=rig({clipboard:{writeText:async()=>{throw Error('blocked')}}});
+  r.speak('type Happy Birthday!');r.tick(2200);
+  const box=r.dynamic.find(e=>e.tag==='textarea');box.select=()=>{};
+  await r.named('Copy text').onclick();
+  assert.equal(box.value,'Happy Birthday!');
+  assert.deepEqual(r.actions,[]);
+});
+test('A prompt may follow separately and is never run as another command',async()=>{
+  const sent=[],r=rig({companion:async cmd=>{sent.push(cmd);return {ok:true,message:'Draft ready.'}}});
+  r.speak('Type');r.tick(6100);
+  assert.equal(r.fields.title.textContent,'What should I type?');
+  r.recognizers.at(-1).say('Open YouTube');
+  r.tick(2200);
+  await new Promise(setImmediate);
+  assert.equal(sent.length,1);assert.equal(sent[0].action,'type');assert.equal(sent[0].text,'Open YouTube');
+  assert.deepEqual(r.actions,[]);
+  r.speak('Type');r.tick(6100);r.recognizers.at(-1).say('Cancel');assert.equal(sent.length,1);
+});
+test('JARVIS speaks and repeats its own answer without contacting any tab',async()=>{
+  const sent=[],r=rig({enabled:true,companion:async cmd=>{sent.push(cmd)}});
+  r.tick();r.recognizers.at(-1).say('Hey Jarvis calculate twenty five times eight');
+  assert.equal(r.fields.title.textContent,'200');
+  r.tick();r.recognizers.at(-1).say('Hey Jarvis read the latest reply');
+  assert.equal(r.fields.title.textContent,'200');assert.deepEqual(sent,[]);assert.deepEqual(r.actions,[]);
+  r.tick();const last=r.recognizers.at(-1);last.say('Hey Jarvis open');last.say('stop');r.tick();
+  assert.equal(sent.length,0);assert.equal(r.storage.get('jarvis.wake'),'false');
+});
+test('Unknown questions stay on JARVIS until an explicit search',async()=>{
+  const r=rig();r.speak('Tell me why clouds are white');await new Promise(setImmediate);
+  assert.deepEqual(r.actions,[]);assert.ok(r.named('Search Google'));
+  assert.equal(r.fields.actions.children.length,1);
+});
+test('A slow site name and a follow-up search open one tab with the entire query',()=>{
+  const messages=[];
+  const r=rig({enabled:true,companion:async cmd=>{messages.push(cmd);return {ok:true,message:'Opened.'}}});
+  r.tick();const mic=r.recognizers.at(-1);
+  mic.say('Hey Jarvis open');r.tick(3500);
+  mic.say('You');r.tick(1500);
+  mic.say('Tube');r.tick(1200);assert.equal(messages.length,0);
+  mic.say('and search for');r.tick(3000);
+  mic.say('jazz');r.tick(1700);mic.say('and blues');r.tick(2200);
+  assert.equal(messages.length,1);
+  assert.equal(messages[0].action,'openSite');
+  assert.equal(messages[0].text,'https://www.youtube.com/results?search_query=jazz%20and%20blues');
+});
+test('Commands after a named field dictation prefix stay literal',()=>{
+  const sent=[],r=rig({enabled:true,companion:async cmd=>{sent.push(cmd);return {ok:true}}});
+  r.tick();const mic=r.recognizers.at(-1);
+  mic.say('Hey Jarvis focus Message and type');mic.say('Hey Jarvis open Maps');r.tick(2200);
+  assert.equal(sent[0].action,'type');assert.equal(sent[0].field,'Message');
+  assert.equal(sent[0].text,'Hey Jarvis open Maps');assert.equal(sent.length,1);
+});
+for(const enabled of [false,true]){
+  const mode=enabled?'wake word':'orb';
+  const setup=()=>{
+    const sent=[],r=rig({enabled,companion:async cmd=>{sent.push(cmd);return {ok:true,message:'Done'}}});
+    if(enabled)r.tick();else r.fields.orb.onclick();
+    const rec=r.recognizers.at(-1);
+    const first=text=>rec.say((enabled?'Hey Jarvis, ':'')+text);
+    return {r,rec,sent,first};
+  };
+  test(mode+' joins a slow field command across a speech restart',()=>{
+    const {r,rec,sent,first}=setup();
+    first('Focus.');r.tick(4500);
+    assert.equal(r.fields.title.textContent,'Focus');assert.equal(sent.length,0);
+    rec.onend();r.tick(100);
+    const next=r.recognizers.at(-1);
+    assert.notEqual(rec,next);
+    next.say('Search');r.tick(1200);next.onspeechstart();r.tick(3000);
+    assert.equal(sent.length,0);
+    next.say('and type');r.tick(4500);assert.equal(sent.length,0);
+    next.say('Train times');r.tick(2200);
+    assert.equal(sent.length,1);assert.equal(sent[0].text,'Train times');
+    assert.equal(sent[0].field,'Search');assert.equal(sent[0].action,'type');assert.deepEqual(r.actions,[]);
+  });
+  test(mode+' focuses a field once after a pause without dictation',()=>{
+    const {r,rec,sent,first}=setup();
+    first('focus');rec.say('Search');r.tick(1100);assert.equal(sent.length,0);
+    r.tick(2700);rec.say('and type stale text');
+    assert.equal(sent.length,1);assert.equal(sent[0].action,'select');assert.equal(sent[0].text,'Search');
+  });
+  test(mode+' handles multiple finals in one event and ignores earlier rows',()=>{
+    const {r,rec,sent}=setup();
+    rec.onresult({resultIndex:1,results:['Open Maps',enabled?'Hey Jarvis focus':'Focus','Search','and type Hello'].map(transcript=>[{transcript}])});
+    r.tick(2200);
+    assert.equal(sent.length,1);assert.equal(sent[0].text,'Hello');
+  });
+  test(mode+' keeps the rest of the prompt when Chrome finalizes the sentence in pieces',()=>{
+    const {r,rec,sent,first}=setup();
+    first('Type Reply with exactly');
+    r.tick(1800);assert.equal(sent.length,0);
+    rec.onspeechstart();r.tick(2300);assert.equal(sent.length,0);
+    rec.say('Jarvis is ready.');
+    r.tick(1800);assert.equal(sent.length,0);
+    r.tick(2200);assert.equal(sent.length,1);
+    assert.equal(sent[0].text,'Reply with exactly Jarvis is ready.');
+    rec.say('and unrelated text');r.tick(2300);assert.equal(sent.length,1);
+  });
+  test(mode+' preserves punctuation across results and aborts a pending draft on cancel',()=>{
+    const {r,rec,sent,first}=setup();
+    first('Type');
+    rec.say('First sentence.');rec.say('Second sentence!');
+    r.tick(2200);assert.equal(sent[0].text,'First sentence. Second sentence!');
+    const other=setup();
+    other.first('Type unfinished');
+    other.rec.say('Hey Jarvis cancel');other.r.tick(2200);
+    assert.equal(other.sent.length,0);
+  });
+  test(mode+' never inserts a partial draft on tab hide or an unfinalized continuation',()=>{
+    for(const hide of [false,true]){
+      const {r,rec,sent,first}=setup();
+      first('Type two');
+      if(hide)r.visibility(true);
+      else rec.onresult({resultIndex:0,results:[Object.assign([{transcript:'words'}],{isFinal:false})]});
+      r.tick(2300);assert.equal(sent.length,0);
+    }
+  });
+  test(mode+' keeps the microphone open for incomplete interim words and expires an unfinished request',()=>{
+    const {r,rec,sent,first}=setup();
+    let stops=0;rec.stop=()=>{stops++};
+    for(const word of ['Open','Open You','Focus','Focus Search','Focus Search and type']){
+      const row=Object.assign([{transcript:(enabled?'Hey Jarvis ':'')+word}],{isFinal:false});
+      rec.onresult({resultIndex:0,results:[row]});r.tick(2000);
+    }
+    assert.equal(stops,0);first('open');r.tick(8000);rec.say('Google');r.tick();
+    assert.equal(sent.length,0);assert.deepEqual(r.actions,[]);
+  });
+  test(mode+' understands split readback and asks before reading a misheard command',()=>{
+    const {r,rec,sent,first}=setup();
+    first('And read the latest');rec.say('application.');
+    assert.equal(sent.length,0);assert.equal(r.fields.title.textContent,'Read the latest reply?');
+    assert.equal(r.named('Search Google'),undefined);
+    r.named('Read reply').onclick();
+    assert.equal(sent.length,0);assert.equal(r.fields.title.textContent,'No JARVIS answer yet.');
+    const second=setup();
+    second.first('And read the latest');second.rec.say('reply.');
+    assert.equal(second.sent.length,0);assert.equal(second.r.fields.title.textContent,'No JARVIS answer yet.');
+  });
+}
+test('a delayed prompt stays literal through several final speech results',()=>{
+  const sent=[],r=rig({companion:async cmd=>{sent.push(cmd);return {ok:true,message:'Done'}}});
+  r.speak('Type');r.tick(6100);
+  assert.equal(r.recognizers.length,2);
+  const followup=r.recognizers.at(-1);
+  followup.say('Hey Jarvis');followup.say('open YouTube');
+  r.tick(2200);
+  assert.equal(sent.length,1);assert.equal(sent[0].text,'Hey Jarvis open YouTube');
+  assert.deepEqual(r.actions,[]);
+});
+test('Android foreground dictation is reviewed locally',()=>{
+  const r=rig({native:true,lite:true});
+  r.fields.orb.onclick();
+  const id=r.actions.at(-1)[1];
+  r.win.jarvisVoice(id,'','Type Help me with Java');
+  assert.equal(r.fields.heading.textContent,'Dictated text');
+  assert.equal(r.dynamic.find(e=>e.tag==='textarea').value,'Help me with Java');
+});
 test('Android offers a web installation without a sideload',async()=>{
  const r=rig({userAgent:'Android Chrome'});let prompts=0;
  r.events.beforeinstallprompt({preventDefault(){},async prompt(){prompts++}});

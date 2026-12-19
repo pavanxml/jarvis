@@ -10,7 +10,7 @@ foreach($f in Get-ChildItem -LiteralPath $public -File){
     $files[$f.Name]=$f.FullName
 }
 
-$zipPath="$output\JARVIS-web-1.4.3.zip"
+$zipPath="$output\JARVIS-web-1.4.5.zip"
 $stream=[IO.File]::Create($zipPath)
 try{
     $zip=[IO.Compression.ZipArchive]::new($stream,[IO.Compression.ZipArchiveMode]::Create)

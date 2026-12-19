@@ -2,10 +2,25 @@ function wakePhrase(line){
   const m=line.trim().match(/^hey[\s,.:!?-]+(?:jarvis|jarvuis|jarves|jarvice|jar vis|jar vice|jar viz)\b[\s,.:!?-]*(.*)$/i);
   return m?m[1]:null;
 }
-function wakeController({bridge,language,onReady,onWake,onFailure,onRetry=()=>{},onListening=()=>{},allowed=()=>!document.hidden}){
-  let token=0,recognition=null,active=false,again,watchdog,expiry,settle;
+// Chrome can split an app name into several *final* results. Use the same
+// boundaries for a tap on the orb and for hands-free commands.
+function commandBoundary(text){
+  const words=text.trim().replace(/[\s,.:!?-]+$/,'').replace(/^(?:(?:can|could|would|will) you )?(?:please )?/i,'');
+  if(!words||/^(?:open|start|launch|go to)(?: the)?(?: you| u)?$/i.test(words))return 'partial';
+  if(/^(?:type|dictate)$/i.test(words))return 'prompt';
+  if(/^(?:and|then|focus|select|click|point to|highlight|change that to|correct that to|(?:(?:and|then) )?read(?: out)?(?: the| my| this)?(?: last| latest)?)$/i.test(words))return 'partial';
+  if(/^(?:focus|click|select) .+ (?:and|then) (?:type|dictate|enter)$/i.test(words))return 'field';
+  if(/^(?:focus|click|select) .+ (?:and|then)$/i.test(words)||
+     /^(?:open|launch|go to) (?:you\s*tube|google|wikipedia|(?:google )?maps)[.,]? (?:and|then)(?: search(?: for)?| look up| find)?$/i.test(words))return 'partial';
+  if(window.Jarvis?.isDictation(words))return 'dictation';
+  if(/^(?:focus|click|select) .+/i.test(words)||
+    (window.chrome?.runtime?.id&&/^(?:open|launch|go to) (?:you\s*tube|google|wikipedia|(?:google )?maps)$/i.test(words)))return 'compound';
+  return 'complete';
+}
+function wakeController({bridge,language,onReady,onWake,onFailure,onRetry=()=>{},onListening=()=>{},onPartial=()=>{},once=false,literal=false,allowed=()=>!document.hidden}){
+  let token=0,recognition=null,active=false,again,watchdog,expiry,settle,continuation;
   function stop(){
-    clearTimeout(again);clearTimeout(watchdog);clearTimeout(expiry);clearTimeout(settle);++token;
+    clearTimeout(again);clearTimeout(watchdog);clearTimeout(expiry);clearTimeout(settle);clearTimeout(continuation);++token;
     if(active&&bridge)bridge.stopWaiting();
     active=false;
     if(recognition){const rec=recognition;recognition=null;try{rec.abort()}catch{}}
@@ -34,8 +49,10 @@ function wakeController({bridge,language,onReady,onWake,onFailure,onRetry=()=>{}
     let failures=0,local=false,prefix='',pending=null,until=0;
     function expire(){
       if(id!==token||!active)return;
+      clearTimeout(continuation);
       const waiting=pending!==null;
       prefix='';pending=null;
+      if(once){finish(id,'no-match');return}
       if(waiting&&recognition&&allowed())onReady();
     }
     function limit(ms){
@@ -46,19 +63,40 @@ function wakeController({bridge,language,onReady,onWake,onFailure,onRetry=()=>{}
     // or events. Keep the same microphone session until a command arrives.
     function accept(line){
       if(!line)return;
-      if(Date.now()>=until&&(prefix||pending!==null))expire();
+      if(Date.now()>=until&&(prefix||pending!==null)){expire();if(!active)return}
       const armed=pending!==null;
-      let command=wakePhrase(line);
+      let command=literal?null:wakePhrase(line);
       if(!armed&&command===null&&prefix)command=wakePhrase(prefix+' '+line);
       prefix='';
       if(!armed&&command===null){
-        if(/^hey[\s,.:!?-]*$/i.test(line)){prefix='hey';limit(1800)}
+        if(!literal&&/^hey[\s,.:!?-]*$/i.test(line)){prefix='hey';limit(2500);return}
+        if(!once)return;
+        command=line;
+      }
+      clearTimeout(continuation);
+      const control=wakePhrase(line)??line;
+      if((armed||literal)&&/^(?:stop|stop listening)[.!?]?$/i.test(control)){finish(id,'heard','stop',true);return}
+      if((armed||literal)&&/^(?:cancel|never mind|nevermind)[.!?]?$/i.test(control)){
+        if(once)finish(id,'heard','cancel');else expire();
         return;
       }
-      if(command===null)command=(pending+' '+line).trim();
-      if(!command||/^(?:open|start|launch)(?: you| u)?[.,!?]?$/i.test(command)){
-        pending=command.replace(/[.,!?]$/,'');
-        if(!armed){limit(8000);onListening()}
+      const dictating=pending&&['prompt','field','dictation'].includes(commandBoundary(pending));
+      if(command===null||dictating)command=(pending+' '+line).trim();
+      const boundary=literal?'dictation':commandBoundary(command);
+      if(boundary!=='complete'){
+        // Chrome may finalize the first half of a sentence separately.
+        // Preserve punctuation inside the draft, and wait for quiet before
+        // sending the complete instruction to the extension exactly once.
+        pending=boundary==='dictation'?command:command.replace(/[\s,.:!?-]+$/,'');
+        if(!armed)onListening();
+        if(pending)onPartial(pending,boundary==='prompt'||boundary==='field');
+        // Incomplete commands never run on timeout. Reset the window after
+        // each fragment, including "focus" / "search" / "and type".
+        limit(8000);
+        if(boundary==='partial'||boundary==='field')return;
+        continuation=setTimeout(()=>{
+          if(token===id&&active&&pending)finish(id,'heard',pending,true);
+        },boundary==='dictation'?2100:boundary==='compound'?2600:6000);
         return;
       }
       finish(id,'heard',command,armed);
@@ -82,6 +120,12 @@ function wakeController({bridge,language,onReady,onWake,onFailure,onRetry=()=>{}
         if(local)rec.processLocally=true;
         watchdog=setTimeout(()=>{if(current())retry('busy')},10000);
         rec.onstart=()=>{if(current()){clearTimeout(watchdog);started=Date.now();if(pending===null)onReady();else onListening(true)}};
+        rec.onspeechstart=()=>{
+          if(!current()||pending===null)return;
+          // The next word can start before Chrome supplies even an interim
+          // transcript. Never open a tab over a continuing utterance.
+          clearTimeout(continuation);clearTimeout(settle);limit(8000);
+        };
         rec.onresult=e=>{
           if(!current()||!allowed())return;
           clearTimeout(settle);
@@ -96,16 +140,23 @@ function wakeController({bridge,language,onReady,onWake,onFailure,onRetry=()=>{}
           // Some continuous recognizers delay finalization through silence.
           // Ask for a final result, never dispatch the interim transcript.
           const phrase=prefix+' '+interim;
-          const draft=pending===null?wakePhrase(phrase):(pending+interim).trim();
-          if(!draft||/^(open|start|launch)( you| u)?[.,!?]?$/i.test(draft))return;
+          const draft=pending===null?(wakePhrase(phrase)??(once?interim.trim():null)):(pending+interim).trim();
+          if(pending!==null){
+            clearTimeout(continuation);limit(8000);
+          }
+          if(!draft)return;
+          onPartial(draft);
+          const boundary=literal?'dictation':commandBoundary(draft);
+          if(boundary!=='complete'&&boundary!=='dictation')return;
           settle=setTimeout(()=>{
             if(!current()||!allowed())return;
             watchdog=setTimeout(()=>{if(current())retry('busy')},4000);
             try{rec.stop()}catch{retry('busy')}
-          },1450);
+          },boundary==='dictation'?2600:1450);
         };
         rec.onerror=e=>{
           if(!current())return;
+          if(once&&e.error!=='no-speech'&&e.error!=='language-not-supported'){finish(id,e.error);return}
           if(e.error==='no-speech'){rec.onend();return}
           if(local&&e.error==='language-not-supported'){local=false;retry(e.error);return}
           if(['network','audio-capture','aborted','busy'].includes(e.error)){retry(e.error);return}
@@ -113,6 +164,7 @@ function wakeController({bridge,language,onReady,onWake,onFailure,onRetry=()=>{}
         };
         rec.onend=()=>{
           if(!current())return;
+          if(once&&pending===null&&!prefix){finish(id,'no-speech');return}
           if(Date.now()-started<1200&&pending===null){retry('busy');return}
           clearTimeout(watchdog);clearTimeout(settle);recognition=null;failures=0;
           again=setTimeout(begin,pending===null?250:80);
@@ -121,7 +173,7 @@ function wakeController({bridge,language,onReady,onWake,onFailure,onRetry=()=>{}
       }catch(e){if(e.name==='NotAllowedError')finish(id,'not-allowed');else retry('busy')}
     }
     // Use only a language pack already present on the device. Never initiate downloads.
-    if(typeof Recognizer.available==='function'){
+    if(!once&&typeof Recognizer.available==='function'){
       let selected=false;
       const choose=value=>{
         if(selected||!active||id!==token)return;

@@ -2,6 +2,9 @@
 'use strict';
 const $=id=>document.getElementById(id), J=window.Jarvis;
 const bridge=window.JarvisAndroid, modal=$('modal'),panel=$('panel');
+const tabTools=location.protocol==='chrome-extension:'&&window.chrome?.runtime?.id?window.chrome.runtime:null;
+let nextPrompt=false,lastReply='';
+let tabJob;
 const lite=bridge?.isLite?.()===true;
 const canWake=!lite||bridge?.supportsWake?.()===true;
 const store={
@@ -11,7 +14,7 @@ const store={
 const languages={'en-IN':'English (India)','en-US':'English (US)','en-GB':'English (UK)','en-AU':'English (AU)'};
 let sound=store.get('sound',true),lang=store.get('language','en-IN'),hands=false,repeatTimer,turn=0,dismiss=noop,installEvent,ai;
 let shortcuts=store.get('shortcuts',[]).filter(a=>J.appURL(a.url));
-const samples=['Open Spotify','What’s the time?','WhatsApp, type I’m on my way','Open YouTube','Calculate 25 times 8','Directions to Mumbai','What is today’s date?','Open Google Maps','Search YouTube for jazz','Set a timer for five minutes','Tell me a joke','Flip a coin'];
+const samples=['Open YouTube and search for piano lessons','Open Spotify','What’s the time?','WhatsApp, type I’m on my way','Open YouTube','Calculate 25 times 8','Directions to Mumbai','What is today’s date?','Open Google Maps','Search YouTube for jazz','Set a timer for five minutes','Tell me a joke','Flip a coin'];
 let voicePanel=null,blockedApp='',inCall=false,appPaused=false;
 let across=!bridge&&store.get('acrossTabs',false)===true;
 let seen=!document.hidden,parked=false;
@@ -73,7 +76,8 @@ function field(title,node){
 }
 function status(text,mode='ready'){
   $('status').lastElementChild.textContent=text;document.body.dataset.mode=mode;
-  if(!bridge)document.title=mode==='waiting'||mode==='listen'?'● JARVIS · Listening':'JARVIS Voice Assistant for Android and Web';
+  if(!bridge)document.title=mode==='waiting'||mode==='listen'?'● JARVIS · Listening':
+    tabTools?'JARVIS · '+text:'JARVIS Voice Assistant for Android and Web';
 }
 function show(title='How can I help?',detail='',actions=[]){
   $('title').textContent=title;
@@ -101,6 +105,7 @@ function controls(){
   toggle.hidden=!!$('actions').children.length&&document.body.dataset.mode==='warn';
 }
 function pause(){
+  nextPrompt=false;
   bridge?.cancelReply?.();turn++;wake.stop();voice.stop();voice.silence();clearTimeout(repeatTimer);ai?.abort();ai=null;
 }
 function reset(){pause();blockedApp='';defaultState();schedule()}
@@ -110,7 +115,7 @@ function disableWake(){
   bridge?.endBackground?.();reset()
 }
 function canWait(){
-  return hands&&allowed()&&(!modal.open||!!voicePanel)&&!wake.active&&!voice.listening&&!voice.speaking&&!ai;
+  return tabJob!==turn&&hands&&allowed()&&(!modal.open||!!voicePanel)&&!wake.active&&!voice.listening&&!voice.speaking&&!ai;
 }
 function schedule(delay=250){
   if(!canWait())return;
@@ -119,6 +124,9 @@ function schedule(delay=250){
     if(!canWait())return;
     status('Starting wake word','busy');wake.start();
   },delay);
+}
+function showTranscript(text,awaitingPrompt=false){
+  if(!voicePanel)show(awaitingPrompt?'What should I type?':text,'Listening…');
 }
 const wake=wakeController({
   bridge,language:()=>lang,allowed,
@@ -132,7 +140,7 @@ const wake=wakeController({
     const tip=bridge?'Say “Hey Jarvis” followed by a command.':'Say “Hey Jarvis” and an app name.';
     if(voicePanel)voicePanel.textContent=tip;
     if(blockedApp){blockedNotice();return}
-    if(!$('actions').hidden||($('title').className==='long'&&bridge))return;
+    if(!$('actions').hidden||($('title').className==='long'&&bridge)||(lastReply&&$('title').textContent===lastReply))return;
     show('How can I help?');
     controls();
   },
@@ -141,6 +149,7 @@ const wake=wakeController({
     status('Listening','listen');show('Listening…');
     if(voicePanel)voicePanel.textContent='Listening…';
   },
+  onPartial:showTranscript,
   onWake(cmd,cued){
     if(!hands||(modal.open&&!voicePanel)||!allowed())return;
     if(!cued)cue();
@@ -165,26 +174,35 @@ const wake=wakeController({
 });
 const voice=voiceController({
   bridge,language:()=>lang,sound:()=>sound,
-  onListening(){status(hands?'Hey Jarvis · listening':'Listening','listen');show('Listening…');controls()},
-  onPartial(s){show(s,'Listening…')},
+  onListening(){status(hands?'Hey Jarvis · listening':'Listening','listen');show(nextPrompt?'What should I type?':'Listening…');controls()},
+  onPartial:showTranscript,
   onSpeaking(){status('Speaking','speak');controls()},
-  onText:t=>run(t),
+  onText:t=>{
+    if(!nextPrompt)return run(t);
+    pause();
+    if(/^(?:stop|cancel|never mind|nevermind)[.!?]?$/i.test(t)){reset();return}
+    controlPage({action:'type',text:t});
+  },
   onError(message,code){
     if(hands&&(code==='no-speech'||code==='no-match')){reset();return}
-    disableWake();status('Mic off','warn');show(code==='no-speech'?'Try again':'Voice input paused',message,[button('Try again',()=>voice.start(),'pill','mic'),button('Settings',settings)]);controls();
+    disableWake();status('Mic off','warn');show(code==='no-speech'?'Try again':'Voice input paused',message,[button('Try again',()=>voice.start({command:true}),'pill','mic'),button('Settings',settings)]);controls();
   }
 });
 function respond(title,description='',actions=[],say=title){
   show(title,description,actions);
   const id=turn;
-  function done(){if(id!==turn)return;status(hands?'Hands-free':'Ready');controls();schedule(350)}
+  function done(error){
+    if(id!==turn)return;
+    if(error&&!bridge)show(title,'Chrome stopped the audio. Choose Play again to retry.',[button('Play again',()=>{pause();respond(title,description,actions,say)},'primary','sound')]);
+    status(hands?'Hands-free':'Ready');controls();schedule(350);
+  }
   if(say)voice.speak(say,done);else done();
 }
 function begin(){
   if(inCall||appPaused)return;
   if(hands){disableWake();return}
   if(voice.listening||voice.speaking){reset();return}
-  pause();voice.start();
+  pause();voice.start({command:true});
 }
 function openPanel(title){
   if(modal.open) dismiss();
@@ -338,7 +356,8 @@ function settings(){
 
     if(canWake&&!bridge.backgroundEnabled?.())panel.append(button('Background listening',backgroundPanel));
     else if(canWake)panel.append(button('Stop background listening',()=>{bridge.endBackground();closePanel()}));
-  }else panel.append(button('Installation options',installation,'pill','install'));
+  }else if(!tabTools)panel.append(button('Installation options',installation,'pill','install'));
+  else panel.append(button('Disconnect controlled tab',()=>{closePanel();run('disconnect tab')}));
   panel.append(field('Voice language',select),soundRow,...(!canWake?[]:[button(hands?'Turn off Hey Jarvis':'Enable Hey Jarvis',toggleHands,'pill','wave')]),
     button('Manage app shortcuts',()=>appsPanel(true),'pill','grid'),button('Command guide',guide,'pill','help'),
     element('br'),element('br'),aiInfo,element('small','Voice input may be processed by your speech provider.'));
@@ -358,6 +377,10 @@ function guide(){
   if(bridge?.configureGemini){skillGuide();return}
   const phone=bridge?['Call Alex','Find contact Alex','Answer call','Text Alex saying See you soon','Set an alarm for 7 AM','Remind me to stretch in ten minutes','Add milk to my shopping list','Read my shopping list','What is my battery level?','Volume up','Pause music','Next song','Weather in Chennai','Good morning','Remember that I parked on level two','Read my last note','Open my calendar','Open contacts','Open phone settings']:[];
 
+  if(tabTools){
+    panel.append(element('p','Choose the JARVIS extension on a page to control it. Use Listen across tabs to speak while viewing it. Review messages and send them yourself.'));
+    for(const cmd of ['What’s on this page?','Read this page','Keep reading','Show numbers','Point to number two','Click number two','Scroll down','A little more','Focus Search and type train times','Change that to bus times','Pause video','Next tab','Read selected text','Repeat that','Disconnect tab'])panel.append(element('div','Hey Jarvis, '+cmd,'sample'));
+  }else if(!bridge)panel.append(element('small','For reading and dictating in another tab, open Tab controls in the desktop Chrome extension.'));
   const web=bridge?[]:['Good morning','Add milk to my shopping list','Read my shopping list','Remove milk from my shopping list','Remember that I parked on level two','Read my last note','Weather in Chennai'];
   for(const s of [...phone,...samples,...web,'WhatsApp to Alex saying See you soon','Open calculator','Wikipedia solar system','Open all apps']){
     panel.append(element('div',bridge?s:'Hey Jarvis, '+s[0].toLowerCase()+s.slice(1),'sample'));
@@ -395,6 +418,7 @@ function launch(app){
   }
   if(!url){calculator();return}
   if(!J.appURL(url))return;
+  if(tabTools)return controlPage({action:'openSite',text:url});
   status('Opening','busy');show('Opening '+name+'…');
   clearTimeout(repeatTimer);
   if(!openLink(url)){
@@ -482,12 +506,54 @@ function compose(d={}){
   panel.append(element('p',d.contact?'Choose '+d.contact+' in WhatsApp. Check the recipient and tap Send there.':'Leave the number blank to choose a chat. Review and send in WhatsApp.'),field('Phone number (optional)',number),field('Message',body),err,record,go,copy);
 }
 function wireVoice(){voice.bindNative()}
+function reviewDraft(text,reason){
+  openPanel('Dictated text');
+  const box=element('textarea'),hint=element('p',reason);
+  box.value=text;box.rows=5;
+  const copy=button('Copy text',async()=>{
+    if(!box.value.trim()){box.focus();return}
+    try{
+      if(bridge)bridge.copy(box.value);
+      else await navigator.clipboard.writeText(box.value);
+      hint.textContent='Copied.';
+    }catch{box.focus();box.select();hint.textContent='Select and copy the text manually.'}
+  },'primary');
+  panel.append(hint,field('Draft',box),copy);
+}
+function repeatAnswer(){
+  if(!lastReply)return respond('No JARVIS answer yet.','Try asking the time or a calculation.');
+  respond(lastReply,'Last JARVIS answer');
+}
+async function controlPage({action,text='',field}){
+  if(action==='type'&&!text){
+    if(document.hidden)return respond('Say type followed by your text.');
+    nextPrompt=true;voice.start({literal:true});return;
+  }
+  if(!tabTools){
+    if(action==='type')return reviewDraft(text,'Review the text and copy it when ready.');
+    respond('Tab controls required','Use the desktop JARVIS extension on the page you want to control.');return;
+  }
+  const id=turn;
+  tabJob=id;
+  status('Working','busy');show(action==='openSite'?'Opening website…':'Checking your tab…');
+  let result;
+  try{result=await tabTools.sendMessage({action,text,field})}catch{}
+  if(tabJob===id)tabJob=undefined;
+  if(id!==turn)return;
+  if(result?.reading){
+    // Never run words from a page as commands or send them to a model.
+    const hint=result.more?(action==='readSelection'?'First part of the selection':'Say “Hey Jarvis, keep reading”'):'From the connected tab';
+    return respond(result.reading,hint,[],result.reading);
+  }
+  const message=result?.message||'The tab didn’t respond. Select it with the JARVIS extension and try again.';
+  respond(message);
+}
 async function aiReady(){
   try{return !bridge && !!window.LanguageModel && (await window.LanguageModel.availability())==='available'}catch{return false}
 }
 async function question(text){
   const id=turn;
-  const options=[link('Search Google','https://www.google.com/search?q='+encodeURIComponent(text)),link('Ask ChatGPT','https://chatgpt.com/?q='+encodeURIComponent(text))];
+  const options=[link('Search Google','https://www.google.com/search?q='+encodeURIComponent(text))];
   status('Thinking','busy');show('Checking…');
   if(await aiReady()&&id===turn){
     const controller=ai=new AbortController();
@@ -496,11 +562,11 @@ async function question(text){
     try{
       session=await window.LanguageModel.create({signal:controller.signal,initialPrompts:[{role:'system',content:'Answer concisely in plain English. Never claim to have taken actions. For current information, recommend a web search.'}]});
       const answer=await session.prompt(text,{signal:controller.signal});
-      if(answer?.trim()&&id===turn){respond(answer.trim(),'On-device AI · Check important details.',options,answer.slice(0,550));return}
+      if(answer?.trim()&&id===turn){lastReply=answer.trim();respond(lastReply,'On-device AI · Check important details.',options,answer.slice(0,550));return}
     }catch{}finally{clearTimeout(timeout);session?.destroy();if(ai===controller)ai=null}
   }
   if(id!==turn)return;
-  respond('Look this up?','“'+text+'” · Choose where to send your question.',options,'Choose a search option on screen.');
+  respond('I don’t have an answer for that yet.','Try a different question or choose Search Google.',options);
 }
 function shopping(cmd){
   const saved=store.get('shopping',[]);
@@ -521,6 +587,15 @@ function shopping(cmd){
 function run(text){
   if(inCall||appPaused)return;
   pause();blockedApp='';controls();
+  const extra=extras(), cmd=J.parse(text,extra);
+  if(cmd.type==='clarifyReply'){
+    const hint=hands?'Say “Hey Jarvis, read reply” or choose Read reply.':'Choose Read reply or tap the orb and say “Read reply”.';
+    return respond('Read the latest reply?',hint,[button('Read reply',()=>{
+      pause();repeatAnswer();
+    },'primary','sound'),button('Cancel',reset)],'Did you mean read the latest reply?');
+  }
+  if(cmd.type==='repeat'&&!bridge)return repeatAnswer();
+  if(cmd.type==='page'&&!(bridge&&cmd.action==='media'))return controlPage(cmd);
   if(bridge?.dashboard&&/^(?:hey[, ]+jarvis[, ]+)?(?:show|open) (?:my |the )?dashboard[.!?]?$/i.test(text.trim())){dashboard();return}
   if(bridge?.phoneCommand?.(text)||bridge?.deviceCommand?.(text)){
     status('JARVIS','busy');show('One moment…');
@@ -528,7 +603,8 @@ function run(text){
     setTimeout(()=>{if(id===turn&&!inCall&&!document.hidden)reset()},12500);
     return;
   }
-  const extra=extras(), cmd=J.parse(text,extra);
+  if(cmd.type==='repeat')return repeatAnswer();
+  if(cmd.type==='page')return controlPage(cmd);
   if(cmd.app?.native&&extra.filter(a=>a.native&&J.key(a.name)===J.key(cmd.app.name)).length>1){
     appsPanel(false,cmd.app.name);return;
   }
@@ -546,7 +622,7 @@ function run(text){
     case 'cancelTimer':clearTimer();respond('Timer cancelled.');break;
     case 'stop': disableWake();break;
     case 'open': launch(cmd.app);break;
-    case 'answer':respond(cmd.text);break;
+    case 'answer':lastReply=cmd.text;respond(cmd.text);break;
     case 'apps':appsPanel();break;
     case 'help':guide();break;
     case 'settings':settings();break;
@@ -582,7 +658,7 @@ function installation(){
 }
 if(!bridge){
   const standalone=matchMedia('(display-mode: standalone)');
-  function checkInstall(){webInstalled=!!(standalone.matches||navigator.standalone);$('install').hidden=webInstalled}
+  function checkInstall(){webInstalled=!!(tabTools||standalone.matches||navigator.standalone);$('install').hidden=webInstalled}
   checkInstall();standalone.addEventListener?.('change',checkInstall);
   window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvent=e});
   window.addEventListener('appinstalled',()=>{installEvent=null;webInstalled=true;$('install').hidden=true;closePanel()});
@@ -638,6 +714,9 @@ document.addEventListener('keydown',e=>{
 });
 function sleep(){
   if(modal.open){if(typeof dismiss.pause==='function')dismiss.pause()}
+  // A tab opened by our own command can hide this UI before its reply arrives.
+  // The microphone is already stopped while the command runs.
+  if(tabJob===turn)return;
   if(hands||voice.listening)reset();
   else if(voice.speaking){voice.silence();status('Ready');controls()}
 }

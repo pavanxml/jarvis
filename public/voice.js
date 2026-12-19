@@ -26,7 +26,7 @@ function voiceController({bridge,language,sound,onText,onError,onListening,onSpe
     else onText(text.trim());
   }
   let sequence=0;
-  function start(){
+  function start({command=false,literal=false}={}){
     if(current||document.hidden)return;
     silence();
     const id=++sequence;
@@ -38,6 +38,17 @@ function voiceController({bridge,language,sound,onText,onError,onListening,onSpe
       return;
     }
     if(!Recognizer){finish(id,'unsupported');return}
+    // A single command may span several Chrome speech segments. Plain
+    // dictation (including a prompt requested by JARVIS) remains literal.
+    if(command||literal){
+      const listener=wakeController({
+        once:true,literal,language,onPartial,onReady:()=>{},
+        onWake:text=>finish(id,null,text),onFailure:error=>finish(id,error)
+      });
+      item.rec={abort:listener.stop};
+      listener.start();
+      return;
+    }
     try{
       const rec=item.rec=new Recognizer();
       rec.lang=language();rec.continuous=false;rec.interimResults=true;rec.maxAlternatives=1;
@@ -61,24 +72,43 @@ function voiceController({bridge,language,sound,onText,onError,onListening,onSpe
       if(bridge)bridge.silence();else window.speechSynthesis?.cancel();
     }
   }
-  function spoken(id){
+  function spoken(id,error){
     if(id!==speechId||!speaking)return;
     clearTimeout(speechTimer);speaking=false;
     const next=lastSpeechDone;lastSpeechDone=null;
-    next?.();
+    next?.(error);
   }
   function speak(text,done){
     silence();
     if(!sound()||(!bridge&&(!window.speechSynthesis||!window.SpeechSynthesisUtterance))){done?.();return}
     const id=speechId;
     speaking=true;lastSpeechDone=done;onSpeaking();
-    speechTimer=setTimeout(()=>{if(speechId===id){silence();done?.()}},Math.min(65000,5500+text.length*90));
+    speechTimer=setTimeout(()=>{if(speechId===id){silence();done?.('timeout')}},Math.min(95000,5500+text.length*120));
     try{
       if(bridge){bridge.speak(id,text,language());return}
-      const u=new SpeechSynthesisUtterance(text);
-      u.lang=language();u.rate=1;u.onend=u.onerror=()=>spoken(id);
-      window.speechSynthesis.speak(u);
-    }catch{spoken(id)}
+      // Short, sequential utterances avoid losing the end of a long answer.
+      // A cancelled utterance must never start the next one.
+      let remaining=text.trim();
+      function next(){
+        if(id!==speechId||!speaking)return;
+        if(!remaining){spoken(id);return}
+        const head=remaining.slice(0,160);
+        let end=head.length;
+        if(remaining.length>end){
+          const sentence=Math.max(head.lastIndexOf('. '),head.lastIndexOf('? '),head.lastIndexOf('! '));
+          if(sentence>40)end=sentence+1;
+          else if(head.lastIndexOf(' ')>0)end=head.lastIndexOf(' ');
+        }
+        try{
+          const u=new SpeechSynthesisUtterance(remaining.slice(0,end));
+          remaining=remaining.slice(end).trimStart();
+          u.lang=language();u.rate=1;
+          u.onend=next;u.onerror=()=>spoken(id,'playback');
+          window.speechSynthesis.speak(u);
+        }catch{spoken(id,'playback')}
+      }
+      next();
+    }catch{spoken(id,'playback')}
   }
   function bindNative(){
     if(!bridge)return;
