@@ -4,6 +4,10 @@
 
 ## Windows desktop
 
+[Download JARVIS for Windows x64](releases/JARVIS-Windows.exe) · [SHA-256 checksums](releases/SHA256SUMS)
+
+The unsigned EXE runs basic commands with .NET Framework 4.8 and an English Windows speech recognizer. Local AI models and optional wake detectors require separate setup.
+
 [Windows quick start and commands](windows/README.md)
 
 The x64 app uses Windows speech and accessibility controls. It works independently of Chrome and the Android app. Enable **Hey Jarvis** once per session or press **Ctrl + Alt + J** for one command. **Ctrl + Alt + X** stops listening, speech and pending actions. Use **Ask** for offline questions and **Guide me** for screen help with one-time approval.
@@ -14,7 +18,7 @@ Install JARVIS with its local AI files from this folder using `./windows/install
 
 The full JARVIS 1.4.2 APK received a virus warning from the realme security scanner. The exact detection is unknown. Keep device protection enabled and discard that download. Both Android downloads were withdrawn from the website during review. Avoid APKs from older snapshots.
 
-JARVIS Lite 1.4.3 is a **local test build**. Its installer and microphone behavior still need device testing. The live site offers the browser app only.
+[JARVIS Lite 1.4.3 for Android](releases/JARVIS-Lite-1.4.3.apk) is a **signed test build**. Its installer, microphone behavior and realme scanner verdict still need device testing. See the [Android test notes](ANDROID-GUIDE.md) before testing. The live site offers the browser app only.
 
 ## Voice controls
 

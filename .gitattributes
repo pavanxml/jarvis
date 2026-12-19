@@ -2,3 +2,4 @@
 *.png binary
 *.woff2 binary
 *.apk binary
+*.exe binary
