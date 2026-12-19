@@ -1,0 +1,10 @@
+JARVIS optional personal wake detector
+
+Unmodified openWakeWord v0.5.1 models by David Scripka and contributors
+https://github.com/dscripka/openWakeWord/releases/tag/v0.5.1
+hey_jarvis_v0.1.onnx, embedding_model.onnx, melspectrogram.onnx
+Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International
+https://creativecommons.org/licenses/by-nc-sa/4.0/
+
+Microsoft.ML.OnnxRuntime.Managed is provided by Microsoft under the MIT license.
+https://github.com/microsoft/onnxruntime/blob/v1.16.3/LICENSE

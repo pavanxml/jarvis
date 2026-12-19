@@ -2,6 +2,14 @@
 
 [Open the browser app](https://jarvis-pavanxml.netlify.app/) · [Android test notes](ANDROID-GUIDE.md)
 
+## Windows desktop
+
+[Windows quick start and commands](windows/README.md)
+
+The x64 app uses Windows speech and accessibility controls. It works independently of Chrome and the Android app. Enable **Hey Jarvis** once per session or press **Ctrl + Alt + J** for one command. **Ctrl + Alt + X** stops listening, speech and pending actions. Use **Ask** for offline questions and **Guide me** for screen help with one-time approval.
+
+Install JARVIS with its local AI files from this folder using `./windows/install.ps1`. Run `./windows/build.ps1 -Test` for voice and desktop checks, or add `-TestAI` to include on-device screen guidance. The test suite uses synthesized audio and its own temporary window. Leave that window in front until the checks finish.
+
 ## Android release status
 
 The full JARVIS 1.4.2 APK received a virus warning from the realme security scanner. The exact detection is unknown. Keep device protection enabled and discard that download. Both Android downloads were withdrawn from the website during review. Avoid APKs from older snapshots.
