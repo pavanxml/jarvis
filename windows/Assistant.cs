@@ -58,6 +58,7 @@ namespace Jarvis
         List<Choice> choices;
         Markers overlay;
         Form reviewDialog;
+        CodeStudio studio;
         CancellationTokenSource operation;
         public Assistant(bool shortcuts=true)
         {
@@ -97,6 +98,7 @@ namespace Jarvis
         protected override void WndProc(ref Message m)
         {
             if(m.Msg==0x0312) {
+                if(m.WParam.ToInt32()==2 && studio!=null) {studio.Cancel();Stop("Stopped with Ctrl + Alt + X.");return;}
                 if(m.WParam.ToInt32()==2 && reviewDialog!=null) { reviewDialog.DialogResult=DialogResult.Cancel; return; }
                 if(m.WParam.ToInt32()==2) Stop("Stopped with Ctrl + Alt + X.");
                 else if(Enabled && !busy && !talking && !infoOpen && !testingVoice && !Reconnecting) Start(false);
@@ -626,6 +628,33 @@ namespace Jarvis
             if(app=="file explorer" || app=="explorer")app="File Explorer";
             Reply("Opening…",app,"Opening "+app+".");
         }
+        void OpenStudio(string request)
+        {
+            WindowState=FormWindowState.Normal;Activate();
+            ShowInfo(()=>{
+                using(var page=new CodeStudio(request,words=>Reply("Code Studio",words,words))) {
+                    studio=page;
+                    try {page.Icon=Icon;page.ShowDialog(this);}
+                    finally {studio=null;}
+                }
+            });
+        }
+        void ChooseProgram(string request)
+        {
+            WindowState=FormWindowState.Normal;Activate();
+            InstalledProgram selection=null;
+            ShowInfo(()=>{
+                using(var page=new ProgramPicker(request)) {
+                    page.Icon=Icon;
+                    if(page.ShowDialog(this)==DialogResult.OK)selection=page.Selected;
+                }
+            });
+            if(selection==null)return;
+            try {
+                selection.Open();
+                Reply("Opening…",selection.Name,"Opening "+selection.Name+".");
+            } catch(Exception) {Reply("Action stopped","Windows could not start that program.","I couldn’t open that program.");}
+        }
         async void Execute(Command c,Target target)
         {
             int current=++generation;
@@ -633,6 +662,10 @@ namespace Jarvis
             if(c.Verb=="stop") {Stop("Stopped by voice. Choose Enable Hey Jarvis to listen again.");return;}
             if(c.Verb=="hello") {Reply("I’m here","I can hear you.","Yes, I can hear you.");return;}
             if(c.Verb=="help") {WindowState=FormWindowState.Normal; Activate(); HelpWindow();return;}
+            if(c.Verb=="code"){OpenStudio(c.Argument);return;}
+            if(c.Verb=="programs" || (c.Verb=="open" && Apps.Resolve(c.Argument)==null)) {
+                ChooseProgram(c.Argument);return;
+            }
             if(c.Verb=="timeout" || c.Verb=="unknown") {
                 Reply("Try again",c.Verb=="unknown"?"Try a phrase from Commands.":"No complete command heard.", "Please repeat the command.");return;
             }

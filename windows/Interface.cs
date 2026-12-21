@@ -144,7 +144,11 @@ namespace Jarvis
             var logo=new PictureBox{Image=Icon.ToBitmap(),SizeMode=PictureBoxSizeMode.Zoom};
             Place(logo,22,18,34,34,9,"",Color.White);
             Place(new Label(),57,17,94,36,11,"J A R V I S",Color.White,true);
-            if(LocalAi.Present) Place(new Label(),153,17,150,36,9,"On-device AI",Accent,true);
+            var code=new Button();var apps=new Button();
+            Place(code,166,18,67,34,9,"Code",Accent,true);
+            Place(apps,240,18,67,34,9,"Apps",Color.White,true);
+            code.Click+=(s,e)=>{if(!busy && !testingVoice)OpenStudio("");};
+            apps.Click+=(s,e)=>{if(!busy && !testingVoice)ChooseProgram("");};
             Place(commands,314,18,108,34,9,"Commands",Color.White,true);
             Place(orb,18,61,408,164,9,"",Accent);
             Place(state,23,225,398,23,9,"MIC OFF",Accent,true);
@@ -308,6 +312,7 @@ namespace Jarvis
                     MessageBox.Show(dialog,"Install the supported JARVIS package and local model as described in the Windows guide.","JARVIS");
                 };
                 string[,] rows={
+                    {"Code Studio","Say “Hey Jarvis, write a Python program to add two numbers” or choose Code. Review the source before choosing Run once. Say “Run a program” to open an existing source file. Use Apps for installed desktop programs."},
                     {"Ask JARVIS and use the screen guide","Say “Hey Jarvis, ask what makes a rainbow” for a spoken answer. Say “Hey Jarvis, guide me through this window” while using another app. Approve one window-sharing request at a time. Keep that app in front."},
                     {"Getting started","Choose Test voice to hear a greeting. Enable Hey Jarvis, say “Hey Jarvis” and wait for “Yes?” or give the whole command at once. Ctrl + Alt + J listens once. Ctrl + Alt + X stops the microphone and speech."},
                     {"Use another app","Minimize JARVIS and bring your app to the front. Try “Hey Jarvis, describe this window”, “Hey Jarvis, preview click Home” or “Hey Jarvis, do this click Home”. Check the app and request before choosing Run once. Press Ctrl + Alt + X to stop."},

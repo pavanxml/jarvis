@@ -106,7 +106,12 @@ namespace Jarvis
                     Console.WriteLine("Streaming wake="+detectedWake+" command="+result);
                     passed&=detectedWake==(expected!="idle");
                 }
-                if(expected=="newWord" || expected=="newNote") {
+                if(expected=="code") {
+                    var submitted=listener.Poll(clock.ElapsedMilliseconds+SpeechFrames.SettleMs,speechInProgress,SpeechFrames.SettleMs);
+                    Console.WriteLine("Coding sample: "+(submitted==null?"(none)":submitted.Verb+" "+submitted.Argument));
+                    passed&=submitted!=null && submitted.Verb=="code" && submitted.Argument.ToLowerInvariant().Contains("python")
+                        && Programming.Example(0,submitted.Argument)!=null;
+                } else if(expected=="newWord" || expected=="newNote") {
                     var submitted=listener.Poll(clock.ElapsedMilliseconds+SpeechFrames.SettleMs,speechInProgress,SpeechFrames.SettleMs);
                     var sample=expected=="newWord"?"open Word and write hello world":"open Notepad and type hello world";
                     Console.WriteLine("Draft sample: "+(submitted==null?"(no command)":submitted.Verb+" "+submitted.Argument));
@@ -373,6 +378,24 @@ namespace Jarvis
                 ui.Close();
             }
             Expect(total>0 && fail==0,"music speech "+(total-fail)+"/"+total);
+        }
+        static void CodingSpeech()
+        {
+            int count=0,failures=0;
+            using(var ui=new Assistant(false))
+            using(var voices=Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Speech_OneCore\Voices\Tokens")) {
+                ui.ShowInTaskbar=false;ui.StartPosition=FormStartPosition.Manual;ui.Location=new Point(-12000,-12000);
+                ui.Show();ui.Hide();Application.DoEvents();
+                foreach(string name in voices.GetSubKeyNames().Where(v=>v.StartsWith("MSTTS_V110_enIN_") || v.EndsWith("DavidM") || v.EndsWith("ZiraM"))) {
+                    var clip=LocalClip(name,"Hey Jarvis, write a Python program to add two numbers",18);
+                    bool ok=ui.QuietPhrase(clip,"code",1);
+                    Console.WriteLine((ok?"PASS ":"MISS ")+name);
+                    if(!ok)failures++;
+                    count++;
+                }
+                ui.Close();
+            }
+            Expect(count>0 && failures==0,"coding recognition "+(count-failures)+"/"+count);
         }
         static void WritingSpeech()
         {
@@ -662,8 +685,66 @@ namespace Jarvis
                 Expect(retry!=null && retry.Verb=="newNote" && retry.Argument=="hello world","full command after retry");
             }
         }
+        static void ProgramTests()
+        {
+            var apps=InstalledProgram.List();
+            Console.WriteLine("Local desktop executable entries: "+apps.Length);
+            Expect(apps.Any(a=>a.Exe.EndsWith("notepad.exe",StringComparison.OrdinalIgnoreCase)) &&
+                apps.All(a=>InstalledProgram.IsLocalExe(a.Exe)),"Local application catalogue");
+            var matches=InstalledProgram.Search(apps,"  CaLcUlAtOr  ");
+            Expect(matches.Any(a=>String.Equals(a.Exe,Apps.Resolve("calculator"),StringComparison.OrdinalIgnoreCase)),
+                "Calculator search finds Windows Calculator");
+            Expect(!InstalledProgram.SingleMatch("",apps.Length) && !InstalledProgram.SingleMatch(" ",1) &&
+                !InstalledProgram.SingleMatch("studio",2) && !InstalledProgram.SingleMatch("missing",0) &&
+                InstalledProgram.SingleMatch("calculator",1),"Require an explicit choice for empty or ambiguous app searches");
+            Expect(!InstalledProgram.IsLocalExe(@"\\remote\test.exe") && !InstalledProgram.IsLocalExe("notepad.exe") &&
+                !InstalledProgram.IsLocalExe(@"C:\Windows\notepad.exe -x") && !InstalledProgram.IsLocalExe("https://example.com/x.exe"),
+                "Reject URLs, relative executables and command arguments");
+            var token=CancellationToken.None;
+            var squares=CodeRunner.Run(0,Programming.Clean("for i in range(1, 6):\n    print(i * i)"),"",token);
+            Expect(squares.Exit==0 && squares.Text.Replace("\r","")=="1\n4\n9\n16\n25","Reviewed program prints five squares");
+            for(int i=0;i<Programming.Languages.Length;i++) {
+                string name=Programming.Languages[i];
+                string request="write a "+name+" program to print hello world";
+                var cmd=Command.Parse(request);
+                Expect(cmd.Verb=="code" && Programming.Language(cmd.Argument)==i,"Recognize "+name);
+                var code=Programming.Generate(i,request,token);
+                var run=CodeRunner.Run(i,code,"",token);
+                Console.WriteLine(name+" ["+run.Exit+"] "+run.Text);
+                Expect(run.Exit==0 && run.Text=="Hello world",name+" output");
+                run=CodeRunner.Run(i,Programming.Example(i,"add two numbers"),"12 30",token);
+                Expect(run.Exit==0 && (run.Text=="42" || run.Text=="42.0"),name+" standard input");
+            }
+            Expect(CodeRunner.Run(0,"print(","",token).Exit!=0,"Syntax errors returned");
+            Denied(()=>Programming.Clean("print(1)\u202e"),"Reject invisible direction control");
+            Denied(()=>CodeRunner.Run(0,"print(1)",new String('a',4097),token),"Bound standard input");
+            bool limited=false;
+            try { CodeRunner.Run(0,"print('x' * 35000)","",token); }
+            catch(Exception error){limited=error.GetBaseException().Message.ToLowerInvariant().Contains("output");}
+            Expect(limited,"Excessive output stops the program");
+            bool stopped=false;
+            try{CodeRunner.Run(0,"while True: pass","",token,600);}
+            catch(TimeoutException){stopped=true;}
+            Expect(stopped,"Infinite loop times out");
+            using(var cancel=new CancellationTokenSource(400)) {
+                stopped=false;
+                try{CodeRunner.Run(1,"while(true) {}","",cancel.Token);}
+                catch(OperationCanceledException){stopped=true;}
+                Expect(stopped,"Cancel interrupts a running program");
+            }
+        }
         static void Logic()
         {
+            foreach(string request in new[]{"write a program to add numbers","create a python program to add two numbers","please develop a Java program for sorting",
+                "write and run a c sharp program to print hello world","create a javascript app","run a program","open code studio","write code for a calculator"})
+                Expect(Command.Parse(request).Verb=="code","Review code request "+request);
+            Expect(Command.Parse("open notepad and write a python program to sort").Verb=="newNote","Literal editor dictation stays text");
+            Expect(Command.Parse("type run a program").Verb=="type","Quoted code command stays text");
+            Expect(Command.Parse("don't run a program").Verb=="unknown","Negated code request ignored");
+            Expect(Command.Parse("run Visual Studio Code").Verb=="programs" && Command.Parse("show installed apps").Verb=="programs","Run app requests use picker");
+            Expect(Command.Incomplete("write a Python") && Command.Incomplete("write a python program to"),"Wait for incomplete coding prompts");
+            Expect(Programming.Example(0,"calculate a mortgage")==null,"Custom requests go to model");
+            Expect(Programming.Extract("Here you go:\n\x60\x60\x60python\nprint(2)\n\x60\x60\x60")=="print(2)","Extract fenced answer");
             Expect(CompactBar.Position(new Rectangle(-1920,0,1920,1040),new Size(380,50),0)==new Point(-1150,6),"top center on a left-hand monitor");
             Expect(CompactBar.Position(new Rectangle(0,40,1280,720),new Size(304,40),0)==new Point(488,46),"top center below a top taskbar");
             Expect(CompactBar.OnStop(new Point(284,20),new Size(304,40)) &&
@@ -1029,6 +1110,12 @@ namespace Jarvis
                 Application.SetCompatibleTextRenderingDefault(false);
                 if(args.Contains("fixture")) { Fixture();return 0; }
                 if(args.Contains("--ai")) { AiChecks(args);return 0; }
+                if(args.Contains("--programs")) { ProgramTests();return 0; }
+                if(args.Contains("--coding")) { CodingSpeech();return 0; }
+                if(args.Contains("--generate")) {
+                    Console.WriteLine(Programming.Generate(0,"Write a Python program to print the squares of the numbers 1 to 5 using a for loop",CancellationToken.None));
+                    return 0;
+                }
                 if(args.Contains("--speech")) { NaturalSpeech();return 0; }
                 if(args.Contains("--quiet")) { QuietSpeech();return 0; }
                 if(args.Contains("--pauses")) { PausedSpeech();return 0; }

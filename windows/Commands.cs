@@ -42,7 +42,7 @@ namespace Jarvis
         };
         static readonly string[] Numbers = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty".Split(' ');
         internal static readonly string[] Navigation = {"home","back","forward","next","previous","help","search","play","pause","view","edit","file","tools","settings","history","library","refresh","reload","new tab"};
-        static readonly string[] Prefixes = { "open","launch","start","type","write","click","press","click number","search for","search youtube for","guide me","preview","do this","ask","ask jarvis" };
+        static readonly string[] Prefixes = { "open","launch","start","run","type","write","click","press","click number","search for","search youtube for","guide me","preview","do this","ask","ask jarvis" };
         static IEnumerable<string> SongPhrases()
         {
             foreach(string request in new[]{"play any song","play a song","play some music","play a random song","play music","play any music","play song"}) {
@@ -60,13 +60,14 @@ namespace Jarvis
                 .Concat(Numbers.Skip(1).SelectMany(n => new[]{"click "+n,"click number "+n}))
                 .Concat(Navigation.Select(n => "click "+n))
                 .Concat(Navigation.SelectMany(n=>new[]{"click on the "+n+" button","click the "+n+" button","press the "+n+" button"}))
-                .Concat(Prefixes).Concat(new[]{"open notepad and type","open note pad and type","search","read","show"});
+                .Concat(Prefixes).Concat(new[]{"open notepad and type","open note pad and type","search","read","show",
+                    "open code editor","open code studio","show installed apps","run a program","write a program","create a program"});
         }
         internal static string Natural(string text)
         {
             // Only remove leading request words. Dictation and searches may
             // themselves contain "please", questions or application names.
-            var s=Regex.Replace(text.Trim(),@"^(?:please[ ,]+)?(?:(?:could|can|would) you[ ,]+)?(?:please[ ,]+)?(?=(?:open|launch|start|type|write|click|press|scroll|play|go|read|show|tell|search|switch|describe|guide|ask|pause|stop|change)\b)","",RegexOptions.IgnoreCase);
+            var s=Regex.Replace(text.Trim(),@"^(?:please[ ,]+)?(?:(?:could|can|would) you[ ,]+)?(?:please[ ,]+)?(?=(?:open|launch|start|run|create|develop|build|make|generate|type|write|click|press|scroll|play|go|read|show|tell|search|switch|describe|guide|ask|pause|stop|change)\b)","",RegexOptions.IgnoreCase);
             // Speech decoders often punctuate a pause, e.g. "Open, YouTube".
             // Only normalize punctuation immediately following a launch verb.
             s=Regex.Replace(s,@"^(open|launch|start)\s*[,.:!?…–—]+\s+","$1 ",RegexOptions.IgnoreCase);
@@ -88,6 +89,10 @@ namespace Jarvis
             string s = Natural(text);
             string normalized = Regex.Replace(s.TrimEnd('.', '?', '!'), @"\s+", " ").ToLowerInvariant();
             string verb;
+            if(Programming.IsRequest(normalized))return new Command("code",s);
+            if(Regex.IsMatch(normalized,@"^(?:show|list|open) (?:my |all )?(?:installed )?(?:apps|applications|programs)$"))
+                return new Command("programs");
+            if(normalized.StartsWith("run "))return new Command("programs",normalized.Substring(4));
             if (Phrases.TryGetValue(normalized, out verb))
                 return verb=="describe"?new Command("guide","Describe this app and its main controls in two short sentences."):new Command(verb);
             // Only an explicit request for an unspecified song can pick a video.
@@ -126,6 +131,7 @@ namespace Jarvis
         {
             string lower = Natural(phrase).TrimEnd('.',',','?').ToLowerInvariant();
             return lower.Length == 0 || Prefixes.Contains(lower) || lower=="read" || lower=="show" || lower=="search"
+                || Programming.Incomplete(lower)
                 || Regex.IsMatch(lower,@"^(?:please|(?:can|could|would) you(?: please)?|(?:open|launch|start) (?:the|what|whats|chat|chat g|chat g p))$")
                 || Regex.IsMatch(lower, @"^(?:open|launch|start) (?:(?:note\s*pad|(?:microsoft )?word)[,.]? (?:and(?: then)?|then)(?: type| write)?|microsoft|you|google chro|file|visual studio|spot|spot i|you ?tube and play)$")
                 || Regex.IsMatch(lower,@"^play(?: me)?(?: (?:any|a|some|a random|(?:any |a )?song (?:on|in)(?: you)?))?$");
@@ -185,6 +191,14 @@ namespace Jarvis
                     draft.Append(new Choices("and type","and write","then type","then write","and then write","and then type"));
                     draft.AppendDictation();
                     rec.LoadGrammar(new Grammar(draft){Name=withWake?"wakeDraft":"draft",Weight=.85f});
+                    var coding=new GrammarBuilder {Culture=info.Culture};
+                    if(withWake)coding.Append(wake);
+                    coding.Append(new Choices("write","create","develop","build","make","generate","write and run","create and run"));
+                    coding.Append(new Choices("a","me a","some"),0,1);
+                    coding.Append(new Choices("python","java","java script","c sharp","go","type script"),0,1);
+                    coding.Append(new Choices("program","code","script"));
+                    coding.AppendDictation();
+                    rec.LoadGrammar(new Grammar(coding){Name=withWake?"wakeCoding":"coding",Weight=.9f});
                     var question=new GrammarBuilder { Culture=info.Culture };
                     if(withWake) question.Append(wake);
                     question.Append(new Choices("who","what","when","where","why","how","explain","tell me about"));

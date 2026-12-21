@@ -46,7 +46,29 @@ Try “Hey Jarvis, please open YouTube” or “Hey Jarvis, can you open Google 
 | Play music, pause music, next song, previous song, volume up or volume down | Asks Windows to control the active media player or sound. |
 | Help | Pauses listening while the command guide is open. |
 
-Named app launches use a fixed list. Supported programs include Chrome, Edge, Firefox and registered Office apps. The active window must remain in front. Password fields, terminals, elevated apps, some web editors, games and custom controls may be unavailable. If a command is missed, check the default input device, desktop microphone permissions and English speech installation. Disable other wake-word listeners if two assistants respond.
+Chrome, Edge, Firefox, registered Office apps and other built-in destinations can open directly. Say **“Hey Jarvis, show installed apps”** or choose **Apps** to search for other programs. “Open” with an unfamiliar name and “Run” with an app name open this list for review. Check the executable path before confirming. JARVIS reads registered app paths and local Start menu shortcuts that point directly to an EXE without arguments. Store apps and shortcuts that require special arguments may be missing. You can also choose a trusted EXE from a local drive.
+
+For commands that interact with another window, keep that window in front. Password fields, terminals, elevated apps, some web editors, games and custom controls may be unavailable. If a command is missed, check the default input device, desktop microphone permissions and English speech installation.
+
+## Code Studio
+
+1. Say **“Hey Jarvis, write a Python program to add two numbers”** or choose **Code**, select a language, describe your program and choose **Generate**. For an existing file, say **“Hey Jarvis, run a program”** and select the source. JARVIS pauses listening during review.
+2. Check the source and the **Input** box. The addition example uses two numbers separated by a space. With `12 30`, the result is 42. Change the numbers to try another calculation.
+3. Choose **Run once** and confirm only if you trust the displayed code. Read **Output** for results or errors. Use **Stop** to interrupt a run. **Save as** saves your source separately. Closing the editor without saving can discard your changes.
+
+The EXE includes two starter programs for “print hello world” and “add two numbers”. Other requests use the local AI installation. The model may produce incorrect or incomplete programs. It receives the prompt and language only. JARVIS does not automatically execute model output or pass speech to a shell.
+
+| Single-file console programs | Windows tools |
+| --- | --- |
+| Python (.py) | Python 3 installed in the standard per-user or Program Files location. Isolated mode excludes site packages. |
+| JavaScript (.js) and TypeScript (.ts) | Node.js 24 in Program Files. TypeScript runs with erasable types and no type checking. |
+| Java (.java) | A JDK with source-file support, such as JDK 21. Use class Main. |
+| C# (.cs) | The .NET Framework C# compiler. Use C# 5 syntax and a Main method. |
+| Go (.go) | Go in Program Files. Use package main and the standard library. |
+
+**Only run trusted code.** Programs run as your Windows user and can read or modify files and use the network. JARVIS uses a temporary working directory and process limits. These do not provide a security sandbox. The editor accepts up to 64,000 characters of source and 4,096 characters of standard input. Runs have a 15-second limit and an output limit of 24,000 characters. The initial Go compile may take up to 90 seconds. Use your IDE for projects with several files, dependencies, interactive input or long-running services.
+
+After compiling the tests, run `./checks/windows/JarvisTests.exe --programs` for the installed language tools and `./checks/windows/JarvisTests.exe --coding` for generated voice samples. The latter processes speech without executing code.
 
 ## JARVIS on-device AI
 

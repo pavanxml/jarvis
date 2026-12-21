@@ -199,7 +199,7 @@ namespace Jarvis
             if(!rejected && Command.Incomplete(body)) return false;
             var cmd=Command.Parse(body);
             // Short fixed commands with a good acoustic match stay instant.
-            bool needs=rejected || result.Confidence<.84f || cmd.Verb=="ask" || cmd.Verb=="unknown" ||
+            bool needs=rejected || result.Confidence<.84f || cmd.Verb=="ask" || cmd.Verb=="unknown" || cmd.Verb=="code" || cmd.Verb=="programs" ||
                 cmd.Verb=="type" || cmd.IsDraft || cmd.Verb=="search" || cmd.Verb=="youtube" ||
                 (cmd.Verb=="open" && !Command.Apps.Contains(cmd.Argument));
             return needs && Installed;
@@ -217,7 +217,7 @@ namespace Jarvis
                 var text=result==null?"":result.Text;
                 var parsed=Command.Parse(Listener.StripWake(text));
                 var verb=parsed.Verb;
-                bool openEnded=verb=="type" || parsed.IsDraft || verb=="ask" || verb=="click" ||
+                bool openEnded=verb=="type" || parsed.IsDraft || verb=="ask" || verb=="click" || verb=="code" || verb=="programs" ||
                     verb=="guide" || verb=="search" || verb=="youtube";
                 var spelling=openEnded && Listener.HasWake(text)?" --prompt \"Hey Jarvis.\"":"";
                 var info=new ProcessStartInfo(Exe,"-m "+Model+" -t 3 -ac "+context+" -bs 1 -bo 1 -nf -ng -nt -np -otxt -of -"+spelling+" -f -") {
@@ -270,7 +270,7 @@ namespace Jarvis
             if(awake && verb=="open" && Command.Apps.Contains(command.Argument))
                 return "open "+command.Argument;
             if(awake && verb=="song")return "play any song on youtube";
-            if(verb=="hello" || verb=="time" || verb=="date" || verb=="ask" || verb=="stop")
+            if(verb=="hello" || verb=="time" || verb=="date" || verb=="ask" || verb=="stop" || verb=="code" || verb=="programs")
                 return (Listener.HasWake(words)?"hey jarvis ":"")+body;
             return Listener.HasWake(words)?"hey jarvis":null;
         }
@@ -286,6 +286,16 @@ namespace Jarvis
             string a=Listener.StripWake(first);
             string b=Listener.StripWake(second).TrimEnd('.','?','!').Trim();
             var before=Command.Parse(a);
+            // A coding request only opens a review window. In particular,
+            // never send a misheard "write a program" to the focused app.
+            var review=Command.Parse(b);
+            if(before.Verb=="code" || review.Verb=="code" || before.Verb=="programs" || review.Verb=="programs") {
+                if(NegatesLaunch(first) || NegatesLaunch(second))return null;
+                if((review.Verb=="code" || review.Verb=="programs") && wake==Listener.HasWake(second) &&
+                    (before.Verb==review.Verb || before.Verb=="unknown" || before.Verb=="type" || rejected))
+                    return (wake?"hey jarvis ":"")+b;
+                return before.Verb=="code" || before.Verb=="programs"?original:null;
+            }
             if(before.IsDraft) {
                 // Repair a joined dictation boundary only after Windows
                 // independently recognized a write request for that editor.

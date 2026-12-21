@@ -116,15 +116,28 @@ namespace Jarvis
         }
         public string Ask(string question,CancellationToken token)
         {
+            return Complete("You are JARVIS, an on-device assistant. Introduce yourself only as JARVIS. Answer in at most three short plain sentences. You cannot access live information or take actions. If unsure, say so.",question,120,token);
+        }
+        public string Draft(string language,string request,CancellationToken token)
+        {
+            var prompt="Write a complete, small single-file console program in "+language+
+                ". Return only source code without markdown or explanations. Use standard libraries only. "+
+                "Use example values unless the request requires standard input. Print the result. "+
+                "Do not access files, networks, environment variables, system commands or subprocesses. "+
+                "Do not include installation commands. Keep it under 40 lines.";
+            return Complete(prompt,request,640,token);
+        }
+        string Complete(string system,string question,int limit,CancellationToken token)
+        {
             if(!Input.ValidText(question)) throw new InvalidOperationException("Use one short question.");
             token.ThrowIfCancellationRequested();
             var json=new JavaScriptSerializer();
             var body=Encoding.UTF8.GetBytes(json.Serialize(new {
-                model="qwen3-vl", temperature=0, max_tokens=120,
-                messages=new[]{new {role="system",content="You are JARVIS, an on-device assistant. Introduce yourself only as JARVIS. Answer in at most three short plain sentences. You cannot access live information or take actions. If unsure, say so."},
+                model="qwen3-vl", temperature=0, max_tokens=limit,
+                messages=new[]{new {role="system",content=system},
                                new {role="user",content=question}}
             }));
-            var request=Request("/v1/chat/completions",150000);
+            var request=Request("/v1/chat/completions",limit>120?300000:150000);
             request.Method="POST";
             request.ContentType="application/json; charset=utf-8";
             request.ContentLength=body.Length;
@@ -133,6 +146,8 @@ namespace Jarvis
                 using(var response=request.GetResponse())
                 using(var reader=new StreamReader(response.GetResponseStream())) {
                     var answer=json.Deserialize<Completion>(reader.ReadToEnd());
+                    if(limit>120 && answer.choices[0].finish_reason=="length")
+                        throw new InvalidOperationException("The program was too long. Ask for a smaller example.");
                     string text=answer.choices[0].message.content.Trim();
                     if(text.Length==0) throw new InvalidOperationException("No answer received. Try a shorter question.");
                     return text;
@@ -140,7 +155,7 @@ namespace Jarvis
             }
         }
         public sealed class Completion { public Answer[] choices {get;set;} }
-        public sealed class Answer { public AnswerText message {get;set;} }
+        public sealed class Answer { public AnswerText message {get;set;} public string finish_reason {get;set;} }
         public sealed class AnswerText { public string content {get;set;} }
         public void Dispose()
         {

@@ -8,6 +8,8 @@
 
 The unsigned EXE runs basic commands with .NET Framework 4.8 and an English Windows speech recognizer. Local AI models and optional wake detectors require separate setup.
 
+Choose **Code** to create, edit and run a single-file console program, or **Apps** to find installed desktop applications. Try “Hey Jarvis, write a Python program to add two numbers”. [Code Studio](windows/README.md#code-studio) uses local language tools. Review generated programs carefully before allowing them to run under your Windows account.
+
 [Windows quick start and commands](windows/README.md)
 
 The x64 app uses Windows speech and accessibility controls. It works independently of Chrome and the Android app. Enable **Hey Jarvis** once per session or press **Ctrl + Alt + J** for one command. **Ctrl + Alt + X** stops listening, speech and pending actions. Use **Ask** for offline questions and **Guide me** for screen help with one-time approval.
